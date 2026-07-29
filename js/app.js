@@ -1891,7 +1891,7 @@ function renderPlanTab() {
           <div class="exercise-name">${ex.name}${ex.standardLift ? ` <span class="pill" style="background:var(--surface-2);color:var(--text-dim);">${ex.standardLift}</span>` : ''}</div>
           <div class="exercise-meta">${ex.muscle}${ex.equipment ? ` · ${ex.equipment}` : ''} · ${ex.sets} sets × ${ex.repLow}-${ex.repHigh} reps · starting ${fmtWeight(ex.currentWeight, ex.unit)}</div>
         </div>
-        <div class="row" style="flex:0 0 auto;gap:6px;">
+        <div class="row today-action-row" style="gap:6px;">
           <button class="btn btn-sm" data-act="up" ${idx === 0 ? 'disabled' : ''}>↑</button>
           <button class="btn btn-sm" data-act="down" ${idx === exercises.length - 1 ? 'disabled' : ''}>↓</button>
           <button class="btn btn-sm" data-act="edit">Edit</button>
@@ -2589,7 +2589,7 @@ function renderTodayTab() {
         <h3 style="margin-bottom:2px;">${new Date().toLocaleDateString(undefined,{weekday:'long', month:'short', day:'numeric'})}</h3>
         <div class="exercise-meta">Scheduled: ${templateDay}${wasReshuffled ? ' (reshuffled this week)' : ''}</div>
       </div>
-      <div class="row" style="flex:0 0 auto;flex-wrap:wrap;">
+      <div class="row today-action-row">
         ${isVacation
           ? `<button class="btn btn-sm" id="exitVacationBtn">Back to normal plan</button>`
           : `<button class="btn btn-sm" id="missedBtn">Couldn't make it today</button><button class="btn btn-sm" id="vacationBtn">🏖️ Vacation mode</button>`}
@@ -2674,7 +2674,7 @@ function renderTodayTab() {
       <div class="plate-calc" data-act="plates" style="display:none;"></div>
       <div class="ai-cue" style="margin-top:8px;"></div>
       <div class="sets-log" style="margin-top:10px;"></div>
-      <div class="row" style="margin-top:8px;flex-wrap:wrap;">
+      <div class="row today-action-row" style="margin-top:8px;">
         <button class="btn btn-sm add-set-btn">+ Add set</button>
         <button class="btn btn-sm add-adv-set-btn">+ Add advanced set</button>
         ${lastEntry ? '<button class="btn btn-sm copy-last-btn">Copy last time\'s numbers</button>' : ''}
@@ -2966,7 +2966,7 @@ function renderWorkoutModeScreen(upcomingType, logs, settings) {
         <span class="exercise-meta">Aiming for ${ex.repLow}-${ex.repHigh} reps per set</span><br>${rx.note}
       </div>
       <div class="sets-log" id="wmSetsLog" style="max-width:420px;margin:0 auto;"></div>
-      <div class="row" style="justify-content:center;margin-top:12px;flex-wrap:wrap;">
+      <div class="row today-action-row" style="justify-content:center;margin-top:12px;">
         <button class="btn btn-sm" id="wmAddSetBtn">+ Add set</button>
         <button class="btn btn-sm" id="wmAddAdvSetBtn">+ Add advanced set</button>
         <button class="btn btn-sm" id="wmRestBtn">Start rest timer</button>

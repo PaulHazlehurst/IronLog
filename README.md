@@ -1,5 +1,20 @@
 # Iron Log — personal workout hub
 
+## Fixed: buttons overflowing off screen
+
+Root cause: a generic style rule (`.row > * { flex: 1 1 140px }`) forces
+every button inside a button row to claim at least 140px and grow to fill
+space — fine for 1-2 buttons, but the Today tab's action row now has up
+to 4 (Couldn't make it today / Vacation mode / I did something else /
+Undo reshuffle), which demands up to 560px minimum before wrapping even
+gets a say. That's what was pushing them off screen. Fixed with a
+dedicated class for these multi-button rows so each button sizes to its
+own actual content instead. Found and fixed the same latent issue in
+three other spots that hadn't been reported yet but had the identical
+problem: the Plan tab's exercise row (5 buttons), the exercise card's
+action row (up to 6), and Workout Mode's action row (3) — all were one
+button away from the same overflow.
+
 ## SVG tab icons + "I did something else" AI workout logger
 
 **Tab bar icons** — hand-authored inline SVG line icons for every tab,

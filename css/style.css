@@ -375,6 +375,12 @@ svg text {
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .row > * { flex: 1 1 140px; min-width: 0; }
 
+/* For rows of several small buttons (e.g. Today tab's action row) — let
+   each button size to its own content instead of being forced to a
+   140px minimum, which is what was pushing them off-screen. */
+.today-action-row { flex-wrap: wrap; }
+.today-action-row > * { flex: 0 0 auto; }
+
 @media (max-width: 480px) {
   .row > * { flex: 1 1 100%; }
 }
