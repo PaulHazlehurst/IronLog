@@ -169,12 +169,17 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, matching exactl
     }
     if (!description || !description.trim()) return { ok: false, message: 'Describe what you did first.' };
     const muscleList = MUSCLES.join(', ');
-    const prompt = `Someone did a workout today that wasn't their planned session, and is describing it in their own words. Extract every distinct exercise they mention, with its muscle group, and every individual set (weight and reps) — if they describe it in shorthand like "3 sets of 8 at 135", expand that into 3 separate sets each with that weight and rep count. Assume weights are in ${units} unless they say otherwise. If a detail is genuinely ambiguous, use your best reasonable interpretation rather than refusing.
+    const prompt = `Someone did a workout or physical activity today that wasn't their planned session, and is describing it in their own words. This could be traditional weight training, a cardio/class-style activity with no discrete weighted sets (Pilates, Zumba, yoga, spin class, swimming, running, walking, hiking, etc.), or both.
+
+For weight training: extract every distinct exercise with its muscle group and every individual set (weight and reps) — expand shorthand like "3 sets of 8 at 135" into 3 separate sets. Assume weights are in ${units} unless stated otherwise.
+For cardio/class-style activities with no discrete sets: extract the activity name and a duration in minutes — if they don't give an exact time, estimate a reasonable one for that kind of activity (e.g. a "Zumba class" is usually about 45 minutes) rather than skipping it.
+
+If a detail is genuinely ambiguous, use your best reasonable interpretation rather than refusing.
 
 Description: "${description.trim()}"
 
-Respond with ONLY valid JSON, no markdown fences: {"exercises":[{"name":"Exercise name","muscle":"Chest","sets":[{"weight":135,"reps":8},{"weight":135,"reps":8}]}]}
-"muscle" must be exactly one of: ${muscleList}. If you truly can't find any identifiable exercise, respond with {"exercises":[]}.`;
+Respond with ONLY valid JSON, no markdown fences: {"exercises":[{"name":"Exercise name","muscle":"Chest","sets":[{"weight":135,"reps":8},{"weight":135,"reps":8}]}],"cardioActivities":[{"type":"Zumba","minutes":45}]}
+"muscle" must be exactly one of: ${muscleList}. Use an empty array for whichever category doesn't apply — most descriptions will only need one. If you truly can't find anything identifiable in either category, respond with {"exercises":[],"cardioActivities":[]}.`;
 
     try {
       const text = await AI.callGemini(prompt);
@@ -192,8 +197,14 @@ Respond with ONLY valid JSON, no markdown fences: {"exercises":[{"name":"Exercis
         }))
         .filter(ex => ex.sets.length > 0)
         .slice(0, 15);
-      if (exercises.length === 0) return { ok: false, message: "Couldn't find any identifiable exercises in that — try naming the exercises and roughly what weight/reps you did." };
-      return { ok: true, exercises };
+      const cardioActivities = (Array.isArray(parsed.cardioActivities) ? parsed.cardioActivities : [])
+        .filter(c => c && c.type && Number(c.minutes) > 0)
+        .map(c => ({ type: String(c.type).slice(0, 40), minutes: Math.round(Number(c.minutes)) }))
+        .slice(0, 8);
+      if (exercises.length === 0 && cardioActivities.length === 0) {
+        return { ok: false, message: "Couldn't find anything identifiable in that — try naming what you did (an exercise, or an activity like Pilates/Zumba/yoga) and roughly how much of it." };
+      }
+      return { ok: true, exercises, cardioActivities };
     } catch (e) {
       console.error(e);
       return { ok: false, message: 'AI parsing failed — try again in a moment, or phrase it a bit more plainly.' };

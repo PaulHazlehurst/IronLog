@@ -2474,8 +2474,8 @@ let todayForceShowForm = false;
 function openAdHocWorkoutModal(settings) {
   openSheetModal('📝 Log a different workout', (body, close) => {
     body.innerHTML = `
-      <p class="helper-text">Describe what you actually did today — exercises, roughly what weight and reps. The AI will turn it into a logged session.</p>
-      <textarea id="adhocDescription" rows="4" placeholder="e.g. Did 3 sets of bench press at 135 for 8, then 3 sets of squats at 185 for 10, then some bicep curls with 30lb dumbbells for 12 reps x 3"></textarea>
+      <p class="helper-text">Describe what you actually did today — traditional exercises with weight/reps, a class or cardio activity like Pilates, Zumba, or yoga, or a mix of both. The AI will turn it into a logged session.</p>
+      <textarea id="adhocDescription" rows="4" placeholder="e.g. Did 3 sets of bench press at 135 for 8, then a 45 minute Zumba class"></textarea>
       <button class="btn btn-primary btn-sm" id="adhocParseBtn" style="margin-top:8px;">Parse it</button>
       <div id="adhocResult" style="margin-top:12px;"></div>
     `;
@@ -2497,18 +2497,26 @@ function openAdHocWorkoutModal(settings) {
             </div>
           </div>
         `).join('')}
+        ${res.cardioActivities.map(c => `
+          <div class="exercise-row">
+            <div>
+              <div class="exercise-name">${escapeHtml(c.type)} <span class="exercise-meta">· cardio</span></div>
+              <div class="exercise-meta">${c.minutes} minutes</div>
+            </div>
+          </div>
+        `).join('')}
         <div class="row" style="margin-top:10px;">
           <button class="btn btn-sm btn-primary" id="adhocConfirmBtn">Looks right — log it</button>
           <button class="btn btn-sm" id="adhocRetryBtn">Try describing it again</button>
         </div>
       `;
-      $('#adhocConfirmBtn', resultEl).onclick = () => { commitAdHocWorkout(res.exercises, settings); close(); };
+      $('#adhocConfirmBtn', resultEl).onclick = () => { commitAdHocWorkout(res.exercises, res.cardioActivities, settings); close(); };
       $('#adhocRetryBtn', resultEl).onclick = () => { resultEl.innerHTML = ''; };
     };
   });
 }
 
-function commitAdHocWorkout(parsedExercises, settings) {
+function commitAdHocWorkout(parsedExercises, cardioActivities, settings) {
   const plan = Storage.getPlan();
   const logs = Storage.getLogs();
   let prCount = 0;
@@ -2523,18 +2531,27 @@ function commitAdHocWorkout(parsedExercises, settings) {
     entry.exercises.push({ exerciseId: uid(), exerciseDefId: def.id, name: def.name, muscle: def.muscle, sets: ex.sets });
   });
 
+  // Always logs an entry for today, even if it ends up with zero
+  // traditional exercises — a purely cardio/class description (a Pilates
+  // or Zumba session) still counts as today's workout, same as if it had
+  // been weighted sets.
   Storage.addLog(entry);
+
   const tokensEarned = (settings.tokensPerWorkout || 10) + prCount * (settings.tokensPerPR || 15);
   Storage.addTokens(tokensEarned, `Logged an off-plan workout${prCount > 0 ? ` + ${prCount} PR${prCount > 1 ? 's' : ''}` : ''}`);
   if (prCount > 0) { fireConfetti(); playChime('pr'); }
 
+  let cardioTokens = 0;
+  (cardioActivities || []).forEach(c => { cardioTokens += Storage.addCardioSession(c.type, c.minutes); });
+
+  const parts = [...parsedExercises.map(e => e.name), ...(cardioActivities || []).map(c => `${c.type} (${c.minutes}m)`)];
   const { name: activeName } = Profiles.getActive();
-  Storage.addPost({ type: 'workout_complete', authorProfile: activeName, authorColor: settings.tagColor, text: `did an off-plan workout today (${parsedExercises.map(e => e.name).join(', ')})${prCount > 0 ? ` — ${prCount} new PR${prCount > 1 ? 's' : ''} 🎉` : ''}` });
+  Storage.addPost({ type: 'workout_complete', authorProfile: activeName, authorColor: settings.tagColor, text: `did an off-plan workout today (${parts.join(', ')})${prCount > 0 ? ` — ${prCount} new PR${prCount > 1 ? 's' : ''} 🎉` : ''}` });
 
   todaySetsCache = {};
   Storage.clearTodayDraft();
   pushImmediate();
-  toast(`+${tokensEarned} tokens — logged.`);
+  toast(`+${tokensEarned + cardioTokens} tokens — logged.`);
   renderTodayTab();
 }
 

@@ -1,5 +1,19 @@
 # Iron Log — personal workout hub
 
+## Fixed: "I did something else" only understood traditional weighted sets
+
+Real gap — the parser was rigidly built around exercises with a muscle
+group and weight×reps sets, so anything without a discrete weight (Pilates,
+Zumba, yoga, a run, a swim) had nothing to extract and would come back
+empty-handed. Fixed by giving the AI two categories instead of one:
+traditional exercises still work exactly as before, and anything
+time-based with no weighted sets now gets pulled out separately and
+routed through the existing Cardio tracking in Wellness (same 1
+token/2 minutes rate, estimates a reasonable duration if you don't give
+an exact one). A description that's *purely* a Pilates class still marks
+today's workout as done — it doesn't need a traditional exercise mixed in
+to count. Works for a mix of both in the same description too.
+
 ## Fixed: buttons overflowing off screen
 
 Root cause: a generic style rule (`.row > * { flex: 1 1 140px }`) forces
