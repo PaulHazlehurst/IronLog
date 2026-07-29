@@ -1,5 +1,25 @@
 # Iron Log — personal workout hub
 
+## SVG tab icons + "I did something else" AI workout logger
+
+**Tab bar icons** — hand-authored inline SVG line icons for every tab,
+not an imported icon font/library. As discussed: for an offline PWA, a
+hand-written icon is strictly better than an actual import here — same
+visual result, zero added network dependency or cache surface, and it
+automatically matches whichever mode/style is active since it just
+inherits `currentColor`.
+
+**"📝 I did something else"** — new button on the Today tab, next to
+"Couldn't make it today" and Vacation mode, always available. Describe
+what you actually did in plain language ("3 sets of bench at 135 for 8,
+then squats at 185 for 3x10...") and the AI turns it into a real logged
+session — proper exercises, sets, weights, reps. Shows you what it parsed
+before committing, so you can catch anything it got wrong or just
+re-describe it. Everything it creates is linked into your exercise
+library the same way manually-added exercises are, so it pools correctly
+with any existing history of the same exercise, checks for PRs, and
+counts toward tokens/streak exactly like a normal session.
+
 ## Fixed: light mode's real bug, plus study recall now shows its reasoning
 
 **Light mode** — found the actual cause, and it wasn't a color-tuning

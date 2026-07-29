@@ -291,7 +291,11 @@ svg text {
   cursor: pointer;
   white-space: nowrap;
   transition: color 0.15s ease;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
+.tab-icon { width: 17px; height: 17px; flex-shrink: 0; }
 .tab-btn:hover { color: var(--text); }
 .tab-btn.active { color: var(--text); border-bottom-color: var(--accent); box-shadow: 0 4px 12px -6px var(--accent); }
 
@@ -317,13 +321,16 @@ svg text {
   }
   .tab-nav::-webkit-scrollbar { display: none; }
   .tab-btn {
-    padding: 10px 16px;
-    font-size: 13px;
+    padding: 8px 10px;
+    font-size: 10.5px;
     flex: 0 0 auto;
-    min-width: 68px;
+    min-width: 60px;
     text-align: center;
     white-space: nowrap;
+    flex-direction: column;
+    gap: 3px;
   }
+  .tab-icon { width: 20px; height: 20px; }
   .tab-panel { padding: 14px; }
   .app-header { padding: 12px 14px; padding-top: calc(12px + env(safe-area-inset-top, 0px)); }
   .app-header h1 { font-size: 17px; }

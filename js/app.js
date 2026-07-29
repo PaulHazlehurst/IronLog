@@ -2467,6 +2467,77 @@ function restoreExerciseSetsFromCache(exId, setsWrap, unit) {
 }
 
 let todayForceShowForm = false;
+// Lets you describe a workout that wasn't the planned one in plain
+// language and have the AI turn it into a real logged session — for
+// whenever you trained but did something completely different from
+// what was scheduled and still want it to count.
+function openAdHocWorkoutModal(settings) {
+  openSheetModal('📝 Log a different workout', (body, close) => {
+    body.innerHTML = `
+      <p class="helper-text">Describe what you actually did today — exercises, roughly what weight and reps. The AI will turn it into a logged session.</p>
+      <textarea id="adhocDescription" rows="4" placeholder="e.g. Did 3 sets of bench press at 135 for 8, then 3 sets of squats at 185 for 10, then some bicep curls with 30lb dumbbells for 12 reps x 3"></textarea>
+      <button class="btn btn-primary btn-sm" id="adhocParseBtn" style="margin-top:8px;">Parse it</button>
+      <div id="adhocResult" style="margin-top:12px;"></div>
+    `;
+    $('#adhocParseBtn', body).onclick = async () => {
+      const description = $('#adhocDescription', body).value;
+      const btn = $('#adhocParseBtn', body);
+      btn.disabled = true; btn.textContent = 'Thinking…';
+      const res = await AI.parseAdHocWorkout(description, settings.units);
+      btn.disabled = false; btn.textContent = 'Parse it';
+      const resultEl = $('#adhocResult', body);
+      if (!res.ok) { resultEl.innerHTML = `<p class="helper-text">${escapeHtml(res.message)}</p>`; return; }
+      resultEl.innerHTML = `
+        <p class="helper-text"><strong>Here's what I found — check it over:</strong></p>
+        ${res.exercises.map(ex => `
+          <div class="exercise-row">
+            <div>
+              <div class="exercise-name">${escapeHtml(ex.name)} <span class="exercise-meta">· ${ex.muscle}</span></div>
+              <div class="exercise-meta">${ex.sets.map(s => `${s.weight}${settings.units}×${s.reps}`).join(', ')}</div>
+            </div>
+          </div>
+        `).join('')}
+        <div class="row" style="margin-top:10px;">
+          <button class="btn btn-sm btn-primary" id="adhocConfirmBtn">Looks right — log it</button>
+          <button class="btn btn-sm" id="adhocRetryBtn">Try describing it again</button>
+        </div>
+      `;
+      $('#adhocConfirmBtn', resultEl).onclick = () => { commitAdHocWorkout(res.exercises, settings); close(); };
+      $('#adhocRetryBtn', resultEl).onclick = () => { resultEl.innerHTML = ''; };
+    };
+  });
+}
+
+function commitAdHocWorkout(parsedExercises, settings) {
+  const plan = Storage.getPlan();
+  const logs = Storage.getLogs();
+  let prCount = 0;
+  const entry = { date: isoDate(), day: 'Off-plan session', exercises: [] };
+
+  parsedExercises.forEach(ex => {
+    const lowerBody = ['Quads', 'Hamstrings', 'Glutes', 'Calves'].includes(ex.muscle);
+    const def = Storage.findOrCreateLibraryExercise({ name: ex.name, muscle: ex.muscle, equipment: 'Other', type: 'compound', lowerBody });
+    const priorBest = bestOneRmEver({ exerciseDefId: def.id, name: def.name }, logs, plan).oneRm;
+    const newTop = Progression.topSetOf({ sets: ex.sets });
+    if (newTop.oneRm > priorBest && priorBest > 0) prCount++;
+    entry.exercises.push({ exerciseId: uid(), exerciseDefId: def.id, name: def.name, muscle: def.muscle, sets: ex.sets });
+  });
+
+  Storage.addLog(entry);
+  const tokensEarned = (settings.tokensPerWorkout || 10) + prCount * (settings.tokensPerPR || 15);
+  Storage.addTokens(tokensEarned, `Logged an off-plan workout${prCount > 0 ? ` + ${prCount} PR${prCount > 1 ? 's' : ''}` : ''}`);
+  if (prCount > 0) { fireConfetti(); playChime('pr'); }
+
+  const { name: activeName } = Profiles.getActive();
+  Storage.addPost({ type: 'workout_complete', authorProfile: activeName, authorColor: settings.tagColor, text: `did an off-plan workout today (${parsedExercises.map(e => e.name).join(', ')})${prCount > 0 ? ` — ${prCount} new PR${prCount > 1 ? 's' : ''} 🎉` : ''}` });
+
+  todaySetsCache = {};
+  Storage.clearTodayDraft();
+  pushImmediate();
+  toast(`+${tokensEarned} tokens — logged.`);
+  renderTodayTab();
+}
+
 function renderTodayTab() {
   const today = isoDate();
   const { name: activeName } = Profiles.getActive();
@@ -2522,6 +2593,7 @@ function renderTodayTab() {
         ${isVacation
           ? `<button class="btn btn-sm" id="exitVacationBtn">Back to normal plan</button>`
           : `<button class="btn btn-sm" id="missedBtn">Couldn't make it today</button><button class="btn btn-sm" id="vacationBtn">🏖️ Vacation mode</button>`}
+        <button class="btn btn-sm" id="adhocWorkoutBtn">📝 I did something else</button>
         ${wasReshuffled ? '<button class="btn btn-sm" id="resetWeekBtn">Undo reshuffle</button>' : ''}
       </div>
     </div>
@@ -2536,6 +2608,8 @@ function renderTodayTab() {
       <button class="btn" id="startWorkoutModeBtn" style="display:none;">🏋️ Start Workout Mode</button>
     </div>
   `;
+
+  $('#adhocWorkoutBtn').onclick = () => openAdHocWorkoutModal(settings);
 
   $('#missedBtn')?.addEventListener('click', () => {
     const ok = Scheduler.markMissed(today);
@@ -3688,7 +3762,33 @@ function renderSettingsTab() {
 }
 
 /* ---------------- INIT ---------------- */
+// Hand-authored line icons (Feather/Lucide-style stroke icons), inlined
+// directly rather than imported — no external request, no extra
+// service-worker cache surface, and stroke="currentColor" means they
+// automatically pick up whichever mode/style is active with zero JS.
+const TAB_ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/>',
+  shop: '<path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
+  wellness: '<path d="M12 21s-7-4.5-9.5-9C1 8 2 4.5 5.5 4a5 5 0 0 1 6.5 3 5 5 0 0 1 6.5-3C22 4.5 23 8 21.5 12 19 16.5 12 21 12 21z"/>',
+  plan: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/>',
+  today: '<path d="M4 9v6M2 8v8M20 9v6M22 8v8M6 12h12"/><rect x="6" y="9" width="3" height="6" rx="1"/><rect x="15" y="9" width="3" height="6" rx="1"/>',
+  recovery: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/>',
+  progress: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+  stats: '<path d="M4 20V10M12 20V4M20 20v-7"/>',
+  settings: '<path d="M4 6h10M14 12h6M4 18h10"/><circle cx="17" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>'
+};
+
+function injectTabIcons() {
+  $all('.tab-btn').forEach(btn => {
+    const icon = TAB_ICONS[btn.dataset.tab];
+    if (!icon) return;
+    const label = btn.textContent.trim();
+    btn.innerHTML = `<svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><span>${label}</span>`;
+  });
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
+  injectTabIcons();
   $all('.tab-btn').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 
   $('#profileBtn').onclick = () => toggleProfilePanel();

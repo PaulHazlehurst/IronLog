@@ -163,6 +163,43 @@ Respond with ONLY valid JSON, no markdown fences, no commentary, matching exactl
     }
   },
 
+  async parseAdHocWorkout(description, units) {
+    if (!AI.isConfigured()) {
+      return { ok: false, message: 'Turn on AI in Settings and add a Gemini key to use this.' };
+    }
+    if (!description || !description.trim()) return { ok: false, message: 'Describe what you did first.' };
+    const muscleList = MUSCLES.join(', ');
+    const prompt = `Someone did a workout today that wasn't their planned session, and is describing it in their own words. Extract every distinct exercise they mention, with its muscle group, and every individual set (weight and reps) — if they describe it in shorthand like "3 sets of 8 at 135", expand that into 3 separate sets each with that weight and rep count. Assume weights are in ${units} unless they say otherwise. If a detail is genuinely ambiguous, use your best reasonable interpretation rather than refusing.
+
+Description: "${description.trim()}"
+
+Respond with ONLY valid JSON, no markdown fences: {"exercises":[{"name":"Exercise name","muscle":"Chest","sets":[{"weight":135,"reps":8},{"weight":135,"reps":8}]}]}
+"muscle" must be exactly one of: ${muscleList}. If you truly can't find any identifiable exercise, respond with {"exercises":[]}.`;
+
+    try {
+      const text = await AI.callGemini(prompt);
+      const cleaned = text.replace(/```json|```/g, '').trim();
+      const parsed = JSON.parse(cleaned);
+      const exercises = (Array.isArray(parsed.exercises) ? parsed.exercises : [])
+        .filter(ex => ex && ex.name && MUSCLES.includes(ex.muscle) && Array.isArray(ex.sets) && ex.sets.length > 0)
+        .map(ex => ({
+          name: String(ex.name).slice(0, 60),
+          muscle: ex.muscle,
+          sets: ex.sets
+            .filter(s => Number(s.weight) >= 0 && Number(s.reps) > 0)
+            .slice(0, 12)
+            .map(s => ({ weight: Number(s.weight) || 0, reps: Number(s.reps) || 0 }))
+        }))
+        .filter(ex => ex.sets.length > 0)
+        .slice(0, 15);
+      if (exercises.length === 0) return { ok: false, message: "Couldn't find any identifiable exercises in that — try naming the exercises and roughly what weight/reps you did." };
+      return { ok: true, exercises };
+    } catch (e) {
+      console.error(e);
+      return { ok: false, message: 'AI parsing failed — try again in a moment, or phrase it a bit more plainly.' };
+    }
+  },
+
   async evaluateStudyRecall(subject, minutes, recallText) {
     if (!AI.isConfigured()) {
       return { ok: false, message: 'Turn on AI in Settings and add a Gemini key for a recall bonus.' };
