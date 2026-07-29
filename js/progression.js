@@ -14,6 +14,20 @@
 
 const Progression = {
 
+  // Advanced sets (drop/cluster/rest-pause) store a sequence of stages
+  // instead of one weight/reps/rpe. For any progression math, the first
+  // stage — the heaviest, closest-to-fresh effort — is the representative
+  // one. RPE isn't tracked for these (the whole point is training at or
+  // near failure), so it's fixed at 9: hard, but not automatically an
+  // "over the top, regress" signal.
+  normalizeSetForProgression(s) {
+    if (s.advanced && s.stages && s.stages.length > 0) {
+      const first = s.stages[0];
+      return { weight: first.weight, reps: first.reps, rpe: 9 };
+    }
+    return s;
+  },
+
   // Epley formula — a common, simple way to estimate a 1-rep max from a
   // higher-rep set. Rough by nature; treat it as a trend line, not a fact.
   estimateOneRM(weight, reps) {
@@ -25,7 +39,8 @@ const Progression = {
   // Best top-set weight logged in an entry (used for trend charts / PRs).
   topSetOf(entry) {
     if (!entry?.sets?.length) return { weight: 0, reps: 0, oneRm: 0 };
-    const best = entry.sets.reduce((a, s) => (s.weight > a.weight ? s : a), entry.sets[0]);
+    const normalized = entry.sets.map(Progression.normalizeSetForProgression);
+    const best = normalized.reduce((a, s) => (s.weight > a.weight ? s : a), normalized[0]);
     return { weight: best.weight, reps: best.reps, oneRm: Progression.estimateOneRM(best.weight, best.reps) };
   },
 
@@ -37,7 +52,7 @@ const Progression = {
     const oneRms = last3.map(e => Progression.topSetOf(e).oneRm);
     const improving = oneRms[2] > oneRms[0] * 1.01; // >1% up over 3 sessions
     const avgRpeLast = last3[2].sets?.length
-      ? last3[2].sets.reduce((a, s) => a + (Number(s.rpe) || 8), 0) / last3[2].sets.length
+      ? last3[2].sets.map(Progression.normalizeSetForProgression).reduce((a, s) => a + (Number(s.rpe) || 8), 0) / last3[2].sets.length
       : 8;
     if (!improving && avgRpeLast >= 8) {
       return 'No real progress across your last 3 sessions here despite solid effort — a classic plateau. Consider an extra deload, swapping the exercise for a few weeks, or double-checking recovery/nutrition around this lift.';
@@ -87,7 +102,7 @@ const Progression = {
     }
 
     const last = recentLogEntries[recentLogEntries.length - 1];
-    const workingSets = last.sets || [];
+    const workingSets = (last.sets || []).map(Progression.normalizeSetForProgression);
     const avgRpe = workingSets.length
       ? workingSets.reduce((a, s) => a + (Number(s.rpe) || 8), 0) / workingSets.length
       : 8;
@@ -98,7 +113,7 @@ const Progression = {
     // Upcoming deload: cut load and volume, cap effort.
     if (weekTypeUpcoming === 'deload') {
       return {
-        weight: Math.round((last.sets?.[0]?.weight || exercise.currentWeight) * 0.85 / inc) * inc,
+        weight: Math.round((workingSets[0]?.weight || exercise.currentWeight) * 0.85 / inc) * inc,
         reps: Math.max(low - 2, 5),
         sets: Math.max(1, Math.ceil(exercise.sets * 0.6)),
         note: 'Deload week — lighter load, lower volume. Stay well short of failure (RPE ≤ 6) so you come back fresh.'
@@ -119,7 +134,7 @@ const Progression = {
     // RPE says this was too hard even though reps looked OK — hold or regress.
     if (avgRpe >= 9.5 || missedBottom) {
       return {
-        weight: missedBottom ? Math.round((last.sets[0].weight * 0.92) / inc) * inc : last.sets[0].weight,
+        weight: missedBottom ? Math.round((workingSets[0].weight * 0.92) / inc) * inc : workingSets[0].weight,
         reps: low,
         sets: exercise.sets,
         note: missedBottom
@@ -131,7 +146,7 @@ const Progression = {
     // Hit the top of the range for every set with room to spare — level up.
     if (hitTopEverySet && avgRpe <= 8.5) {
       return {
-        weight: last.sets[0].weight + inc,
+        weight: workingSets[0].weight + inc,
         reps: low,
         sets: exercise.sets,
         note: `Hit ${high} reps across the board with reps in reserve — adding ${inc}${exercise.unit} and resetting to the bottom of your rep range.`
@@ -142,7 +157,7 @@ const Progression = {
 
     // Still building reps within the range — same weight, chase 1-2 more reps.
     return {
-      weight: last.sets[0].weight,
+      weight: workingSets[0].weight,
       reps: Math.min(high, minReps + 1),
       sets: exercise.sets,
       note: 'Same weight — add a rep or two per set before the next jump in load.'

@@ -481,19 +481,7 @@ function renderDaysTogetherChipHTML(specialDate) {
     </button>`;
 }
 
-function renderPhotoGalleryHTML(posts) {
-  const photos = posts.filter(p => p.photoDataUrl);
-  if (photos.length === 0) return '';
-  return `
-    <div class="card">
-      <h3>📸 Our photos</h3>
-      <div class="photo-gallery" id="photoGallery">
-        ${photos.map(p => `<img src="${p.photoDataUrl}" class="photo-gallery-thumb" data-full="${p.photoDataUrl}">`).join('')}
-      </div>
-    </div>`;
-}
-
-let blackjack = { deck: [], playerCards: [], dealerCards: [], wager: 0, status: 'idle' };
+let blackjack = { deck: [], hands: [], activeHandIndex: 0, dealerCards: [], status: 'idle' };
 
 function freshShuffledDeck() {
   const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
@@ -522,120 +510,186 @@ function handTotal(cards) {
 
 function isBlackjackHand(cards) { return cards.length === 2 && handTotal(cards) === 21; }
 
-function cardHTML(card, hidden) {
-  if (hidden) return `<div class="bj-card bj-card-back">?</div>`;
+function cardHTML(card, hidden, delay) {
+  const style = delay ? ` style="animation-delay:${delay}s;"` : '';
+  if (hidden) return `<div class="bj-card bj-card-back"${style}>?</div>`;
   const isRed = card.suit === '\u2665' || card.suit === '\u2666';
-  return `<div class="bj-card${isRed ? ' bj-card-red' : ''}">${card.rank}${card.suit}</div>`;
+  return `<div class="bj-card${isRed ? ' bj-card-red' : ''}"${style}>${card.rank}${card.suit}</div>`;
+}
+
+function activeHand() { return blackjack.hands[blackjack.activeHandIndex]; }
+function canDouble(hand) { return hand.cards.length === 2 && hand.status === 'active'; }
+function canSplit(hand) {
+  return hand.cards.length === 2 && hand.status === 'active' && blackjack.hands.length === 1 &&
+    cardValue(hand.cards[0].rank) === cardValue(hand.cards[1].rank);
+}
+
+function updateBalanceDisplays() {
+  const newBalance = Storage.getTokens();
+  const balanceNumEl = $('.token-teaser-num', panelShopEl());
+  if (balanceNumEl) balanceNumEl.textContent = newBalance;
 }
 
 function renderBlackjackTable() {
   const area = $('#blackjackArea');
   if (!area) return;
-  const playerTotal = handTotal(blackjack.playerCards);
   const dealerHidden = blackjack.status === 'playing';
   const dealerTotal = dealerHidden ? cardValue(blackjack.dealerCards[0].rank) : handTotal(blackjack.dealerCards);
+  const multiHand = blackjack.hands.length > 1;
+
+  const handHTML = (hand, i) => {
+    const total = handTotal(hand.cards);
+    const isActive = blackjack.status === 'playing' && i === blackjack.activeHandIndex;
+    const statusTag = hand.status === 'bust' ? ' — bust' : hand.status === 'blackjack' ? ' — blackjack!' : '';
+    return `
+      <div class="bj-row${isActive ? ' bj-row-active' : ''}">
+        <div class="bj-label">${multiHand ? `Hand ${i + 1}` : 'You'} (${total})${statusTag}</div>
+        <div class="bj-hand">${hand.cards.map((c, ci) => cardHTML(c, false, ci * 0.08)).join('')}</div>
+      </div>`;
+  };
 
   area.innerHTML = `
     <div class="bj-row">
       <div class="bj-label">Dealer${dealerHidden ? '' : ` (${dealerTotal})`}</div>
-      <div class="bj-hand">${blackjack.dealerCards.map((c, i) => cardHTML(c, dealerHidden && i === 1)).join('')}</div>
+      <div class="bj-hand">${blackjack.dealerCards.map((c, i) => cardHTML(c, dealerHidden && i === 1, i * 0.08)).join('')}</div>
     </div>
-    <div class="bj-row">
-      <div class="bj-label">You (${playerTotal})</div>
-      <div class="bj-hand">${blackjack.playerCards.map(c => cardHTML(c)).join('')}</div>
-    </div>
+    ${blackjack.hands.map(handHTML).join('')}
     <div id="bjResult" class="helper-text" style="min-height:20px;text-align:center;margin-top:8px;"></div>
-    <div class="row" style="justify-content:center;margin-top:10px;" id="bjActions"></div>
+    <div class="row" style="justify-content:center;margin-top:10px;flex-wrap:wrap;" id="bjActions"></div>
   `;
 
   const actions = $('#bjActions');
   if (blackjack.status === 'playing') {
-    const hitBtn = document.createElement('button');
-    hitBtn.className = 'btn btn-sm btn-primary';
-    hitBtn.textContent = 'Hit';
-    hitBtn.onclick = () => bjHit();
-    const standBtn = document.createElement('button');
-    standBtn.className = 'btn btn-sm';
-    standBtn.textContent = 'Stand';
-    standBtn.onclick = () => bjStand();
-    actions.appendChild(hitBtn);
-    actions.appendChild(standBtn);
+    const hand = activeHand();
+    const mkBtn = (label, primary, onclick) => {
+      const b = document.createElement('button');
+      b.className = 'btn btn-sm' + (primary ? ' btn-primary' : '');
+      b.textContent = label;
+      b.onclick = onclick;
+      return b;
+    };
+    actions.appendChild(mkBtn('Hit', true, () => bjHit()));
+    actions.appendChild(mkBtn('Stand', false, () => bjStand()));
+    if (canDouble(hand) && hand.wager <= Storage.getTokens()) actions.appendChild(mkBtn('Double down', false, () => bjDouble()));
+    if (canSplit(hand) && hand.wager <= Storage.getTokens()) actions.appendChild(mkBtn('Split', false, () => bjSplit()));
   } else if (blackjack.status === 'done') {
     const newBtn = document.createElement('button');
     newBtn.className = 'btn btn-sm btn-primary';
     newBtn.textContent = 'New hand';
-    newBtn.onclick = () => { blackjack = { deck: [], playerCards: [], dealerCards: [], wager: 0, status: 'idle' }; renderShopTab(); };
+    newBtn.onclick = () => { blackjack = { deck: [], hands: [], activeHandIndex: 0, dealerCards: [], status: 'idle' }; renderShopTab(); };
     actions.appendChild(newBtn);
   }
 }
 
 function bjHit() {
-  blackjack.playerCards.push(blackjack.deck.pop());
-  if (handTotal(blackjack.playerCards) > 21) {
-    blackjack.status = 'done';
-    resolveBlackjack('bust');
-  } else {
-    renderBlackjackTable();
-  }
+  const hand = activeHand();
+  hand.cards.push(blackjack.deck.pop());
+  if (handTotal(hand.cards) > 21) { hand.status = 'bust'; advanceOrResolve(); }
+  else renderBlackjackTable();
 }
 
 function bjStand() {
-  blackjack.status = 'done';
-  while (handTotal(blackjack.dealerCards) < 17) blackjack.dealerCards.push(blackjack.deck.pop());
-  resolveBlackjack('compare');
+  activeHand().status = 'stood';
+  advanceOrResolve();
 }
 
-function resolveBlackjack(mode) {
-  const wager = blackjack.wager;
-  const playerTotal = handTotal(blackjack.playerCards);
+function bjDouble() {
+  const hand = activeHand();
+  if (hand.wager > Storage.getTokens()) { toast("You don't have enough tokens to double."); return; }
+  Storage.addTokens(-hand.wager, 'Blackjack double down');
+  hand.wager *= 2;
+  hand.cards.push(blackjack.deck.pop());
+  hand.status = handTotal(hand.cards) > 21 ? 'bust' : 'stood';
+  updateBalanceDisplays();
+  advanceOrResolve();
+}
+
+function bjSplit() {
+  const hand = activeHand();
+  if (hand.wager > Storage.getTokens()) { toast("You don't have enough tokens to split."); return; }
+  Storage.addTokens(-hand.wager, 'Blackjack split');
+  const isAces = hand.cards[0].rank === 'A';
+  const hand1 = { cards: [hand.cards[0], blackjack.deck.pop()], wager: hand.wager, status: 'active', fromSplit: true };
+  const hand2 = { cards: [hand.cards[1], blackjack.deck.pop()], wager: hand.wager, status: 'active', fromSplit: true };
+  if (isAces) { hand1.status = 'stood'; hand2.status = 'stood'; } // standard rule: split aces get one card each, then must stand
+  blackjack.hands = [hand1, hand2];
+  blackjack.activeHandIndex = 0;
+  updateBalanceDisplays();
+  if (hand1.status !== 'active') advanceOrResolve();
+  else renderBlackjackTable();
+}
+
+// Moves to the next hand still awaiting a decision, or — once every hand
+// is stood/bust/blackjack — plays out the dealer and resolves everything.
+function advanceOrResolve() {
+  const nextIdx = blackjack.hands.findIndex((h, i) => i > blackjack.activeHandIndex && h.status === 'active');
+  if (nextIdx !== -1) { blackjack.activeHandIndex = nextIdx; renderBlackjackTable(); return; }
+  if (blackjack.hands.some(h => h.status === 'active')) { renderBlackjackTable(); return; }
+
+  const allBust = blackjack.hands.every(h => h.status === 'bust');
+  if (!allBust) while (handTotal(blackjack.dealerCards) < 17) blackjack.dealerCards.push(blackjack.deck.pop());
+  blackjack.status = 'done';
+  resolveAllHands();
+}
+
+function resolveAllHands() {
   const dealerTotal = handTotal(blackjack.dealerCards);
-  const playerBJ = isBlackjackHand(blackjack.playerCards);
   const dealerBJ = isBlackjackHand(blackjack.dealerCards);
-  let net = 0, message = '', color = 'var(--text)';
+  const multiHand = blackjack.hands.length > 1;
+  let totalCredit = 0;
+  const lines = [];
+  let anyBigWin = false;
 
-  if (mode === 'bust') {
-    net = -wager;
-    message = `Bust at ${playerTotal} \u2014 lost ${wager} tokens.`;
-    color = 'var(--amber)';
-  } else if (playerBJ && dealerBJ) {
-    message = `Both blackjack \u2014 push, wager returned.`;
-  } else if (playerBJ) {
-    net = Math.round(wager * 1.5);
-    message = `Blackjack! \ud83c\udf89 +${net} tokens.`;
-    color = 'var(--gold)';
-    fireConfetti(); playChime('jackpot');
-  } else if (dealerBJ) {
-    net = -wager;
-    message = `Dealer blackjack \u2014 lost ${wager} tokens.`;
-    color = 'var(--amber)';
-  } else if (dealerTotal > 21) {
-    net = wager;
-    message = `Dealer busts at ${dealerTotal} \u2014 you win! +${net} tokens.`;
-    color = 'var(--success)';
-  } else if (playerTotal > dealerTotal) {
-    net = wager;
-    message = `You win, ${playerTotal} to ${dealerTotal} \u2014 +${net} tokens.`;
-    color = 'var(--success)';
-  } else if (playerTotal === dealerTotal) {
-    message = `Push, ${playerTotal} to ${dealerTotal} \u2014 wager returned.`;
-  } else {
-    net = -wager;
-    message = `Dealer wins, ${dealerTotal} to ${playerTotal} \u2014 lost ${wager} tokens.`;
-    color = 'var(--amber)';
-  }
+  blackjack.hands.forEach((hand, i) => {
+    const label = multiHand ? `Hand ${i + 1}: ` : '';
+    const playerTotal = handTotal(hand.cards);
+    // A blackjack only pays the 3:2 natural bonus if it wasn't reached via
+    // a split — a split-into-21 is a strong hand but not a "natural".
+    const isNaturalBJ = hand.status === 'blackjack' && !hand.fromSplit;
+    const dealerHasNatural = dealerBJ && !multiHand;
+    let credit = 0, color = 'var(--text)', text = '';
 
-  Storage.addTokens(net, `Blackjack: ${message}`);
-  if (net > 0 && !playerBJ) playChime('pr');
+    if (hand.status === 'bust') {
+      text = `${label}Bust at ${playerTotal} \u2014 lost ${hand.wager}.`;
+      color = 'var(--amber)';
+    } else if (isNaturalBJ && dealerHasNatural) {
+      credit = hand.wager;
+      text = `${label}Both blackjack \u2014 push, ${hand.wager} returned.`;
+    } else if (isNaturalBJ) {
+      credit = Math.round(hand.wager * 2.5);
+      text = `${label}Blackjack! \ud83c\udf89 Bet ${hand.wager}, paid 3:2 \u2014 ${credit} total.`;
+      color = 'var(--gold)';
+      anyBigWin = true;
+    } else if (dealerHasNatural) {
+      text = `${label}Dealer blackjack \u2014 lost ${hand.wager}.`;
+      color = 'var(--amber)';
+    } else if (dealerTotal > 21) {
+      credit = hand.wager * 2;
+      text = `${label}Dealer busts at ${dealerTotal} \u2014 bet ${hand.wager} back, ${credit} total.`;
+      color = 'var(--success)';
+    } else if (playerTotal > dealerTotal) {
+      credit = hand.wager * 2;
+      text = `${label}Win, ${playerTotal} to ${dealerTotal} \u2014 bet ${hand.wager} back, ${credit} total.`;
+      color = 'var(--success)';
+    } else if (playerTotal === dealerTotal) {
+      credit = hand.wager;
+      text = `${label}Push, ${playerTotal} to ${dealerTotal} \u2014 ${hand.wager} returned.`;
+    } else {
+      text = `${label}Lost, ${dealerTotal} to ${playerTotal} \u2014 lost ${hand.wager}.`;
+      color = 'var(--amber)';
+    }
+    totalCredit += credit;
+    lines.push(`<div style="color:${color};">${text}</div>`);
+  });
+
+  if (totalCredit > 0) Storage.addTokens(totalCredit, `Blackjack result`);
+  if (anyBigWin) { fireConfetti(); playChime('jackpot'); }
+  else if (totalCredit > 0) playChime('pr');
+
   renderBlackjackTable();
   const resultEl = $('#bjResult');
-  if (resultEl) resultEl.innerHTML = `<span style="color:${color};">${message}</span>`;
-
-  const newBalance = Storage.getTokens();
-  const newHands = Storage.getSpinTokens();
-  const balanceNumEl = $('.token-teaser-num', panelShopEl());
-  if (balanceNumEl) balanceNumEl.textContent = newBalance;
-  const handCountEl = $('#spinCountDisplay', panelShopEl());
-  if (handCountEl) handCountEl.textContent = `\ud83c\udfb4 ${newHands} hand${newHands === 1 ? '' : 's'} available`;
+  if (resultEl) resultEl.innerHTML = lines.join('');
+  updateBalanceDisplays();
   pushImmediate();
 }
 
@@ -644,38 +698,34 @@ function startBlackjackHand() {
   const dealBtn = $('#dealBtn');
   const wager = Math.floor(Number(wagerInput.value));
   const balance = Storage.getTokens();
-  if (Storage.getSpinTokens() < 1) { toast('No hands left today.'); return; }
   if (!wager || wager < 1) { toast('Enter a wager first.'); return; }
   if (wager > balance) { toast("You don't have that many tokens."); return; }
 
-  Storage.useSpinToken();
+  Storage.addTokens(-wager, 'Blackjack wager');
   const deck = freshShuffledDeck();
+  const playerCards = [deck.pop(), deck.pop()];
+  const dealerCards = [deck.pop(), deck.pop()];
   blackjack = {
     deck,
-    playerCards: [deck.pop(), deck.pop()],
-    dealerCards: [deck.pop(), deck.pop()],
-    wager,
+    hands: [{ cards: playerCards, wager, status: isBlackjackHand(playerCards) ? 'blackjack' : 'active', fromSplit: false }],
+    activeHandIndex: 0,
+    dealerCards,
     status: 'playing'
   };
 
   dealBtn.style.display = 'none';
   wagerInput.disabled = true;
   $('#blackjackArea').style.display = 'block';
+  updateBalanceDisplays();
 
-  if (isBlackjackHand(blackjack.playerCards)) {
-    blackjack.status = 'done';
-    resolveBlackjack('compare');
-  } else {
-    renderBlackjackTable();
-  }
+  if (blackjack.hands[0].status === 'blackjack') advanceOrResolve();
+  else renderBlackjackTable();
 }
 
 function renderShopTab() {
   const panel = $('#panel-shop');
   const { name: activeName } = Profiles.getActive();
-  Storage.grantDailySpinIfNeeded();
   const tokens = Storage.getTokens();
-  const spins = Storage.getSpinTokens();
   const settings = Storage.getSettings();
   const otherNames = Object.keys(getAllProfilesRaw()).filter(n => n !== activeName);
 
@@ -689,13 +739,11 @@ function renderShopTab() {
     </div>
     <div class="card" style="text-align:center;">
       <h3>\ud83c\udccf Blackjack</h3>
-      <p class="helper-text">Win returns your wager plus a matching profit; a natural blackjack pays 3:2. 2 free hands a day; earn more by hitting a PR.</p>
-      <div class="helper-text" id="spinCountDisplay" style="margin-top:2px;">\ud83c\udfb4 ${spins} hand${spins === 1 ? '' : 's'} available</div>
+      <p class="helper-text">Win returns your wager plus a matching profit; a natural blackjack pays 3:2. Play as much as you want.</p>
       <div class="row" style="justify-content:center;margin-top:10px;max-width:260px;margin-left:auto;margin-right:auto;">
-        <input id="wagerInput" type="number" min="1" max="${Math.max(1, tokens)}" value="${Math.min(10, Math.max(1, tokens))}" ${tokens < 1 || spins < 1 || blackjack.status !== 'idle' ? 'disabled' : ''}>
-        <button class="btn btn-primary btn-sm" id="dealBtn" ${tokens < 1 || spins < 1 || blackjack.status !== 'idle' ? 'disabled' : ''} style="${blackjack.status !== 'idle' ? 'display:none;' : ''}">Deal</button>
+        <input id="wagerInput" type="number" min="1" max="${Math.max(1, tokens)}" value="${Math.min(10, Math.max(1, tokens))}" ${tokens < 1 || blackjack.status !== 'idle' ? 'disabled' : ''}>
+        <button class="btn btn-primary btn-sm" id="dealBtn" ${tokens < 1 || blackjack.status !== 'idle' ? 'disabled' : ''} style="${blackjack.status !== 'idle' ? 'display:none;' : ''}">Deal</button>
       </div>
-      ${spins < 1 ? `<p class="helper-text">Out of hands for today \u2014 come back tomorrow, or earn one by hitting a PR.</p>` : ''}
       <div id="blackjackArea" style="display:none;margin-top:14px;"></div>
     </div>
     <div class="card">
@@ -1208,6 +1256,29 @@ function openPhotoViewer(dataUrl) {
   document.body.appendChild(overlay);
 }
 
+// Generic bottom-sheet modal — used to tuck occasional-use Home features
+// (Reasons Why, Surprise Us, Photos) behind a single tap instead of
+// leaving every one of them permanently expanded on the page.
+function openSheetModal(title, bodyBuilder) {
+  const overlay = document.createElement('div');
+  overlay.className = 'sheet-overlay';
+  overlay.innerHTML = `
+    <div class="sheet-modal">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3>${title}</h3>
+        <button class="sheet-close" aria-label="Close">✕</button>
+      </div>
+      <div class="sheet-body"></div>
+    </div>
+  `;
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+  overlay.querySelector('.sheet-close').onclick = () => overlay.remove();
+  document.body.appendChild(overlay);
+  bodyBuilder(overlay.querySelector('.sheet-body'), () => overlay.remove());
+  return overlay;
+}
+
 const GARDEN_STAGES = [
   { threshold: 0, emoji: '🌱', label: 'Just planted' },
   { threshold: 20, emoji: '🌿', label: 'Sprouting' },
@@ -1311,24 +1382,11 @@ function renderHomeTab() {
     </div>
     <input type="file" id="photoInput" accept="image/*" style="display:none;">
 
-    <div class="card keepsake-card">
-      <h3>💕 Reasons why</h3>
-      <p class="helper-text">A running, permanent list — unlike the feed below, nothing here ever scrolls away.</p>
-      <div class="row">
-        <input id="keepsakeInput" placeholder="One reason, big or small…" maxlength="140">
-        <button class="btn btn-sm btn-primary" id="addKeepsakeBtn" style="flex:0 0 auto;">Add</button>
-      </div>
-      <div id="keepsakeList" class="keepsake-list"></div>
+    <div class="home-shortcuts-row">
+      <button class="home-shortcut-btn" id="openReasonsBtn"><span class="home-shortcut-icon">💕</span>Reasons why</button>
+      <button class="home-shortcut-btn" id="openSurpriseBtn"><span class="home-shortcut-icon">🎲</span>Surprise us</button>
+      ${posts.some(p => p.photoDataUrl) ? `<button class="home-shortcut-btn" id="openPhotosBtn"><span class="home-shortcut-icon">📸</span>Photos</button>` : ''}
     </div>
-
-    <div class="card" style="text-align:center;">
-      <h3>🎲 Surprise us</h3>
-      <p class="helper-text">A random idea for the two of you, whenever you're out of ideas.</p>
-      <button class="btn btn-primary btn-sm" id="surpriseBtn" style="margin-top:6px;">Surprise us</button>
-      <div id="surpriseResult" class="rx-box" style="display:none;margin-top:12px;text-align:left;"></div>
-    </div>
-
-    ${renderPhotoGalleryHTML(posts)}
 
     ${notifPermissionButtonHTML() ? `<div class="card">${notifPermissionButtonHTML()}</div>` : ''}
 
@@ -1358,56 +1416,81 @@ function renderHomeTab() {
 
   $('#tokenChip').onclick = () => switchTab('shop');
 
-  $('#surpriseBtn').onclick = () => {
-    const idea = SURPRISE_IDEAS[Math.floor(Math.random() * SURPRISE_IDEAS.length)];
-    const resultEl = $('#surpriseResult');
-    resultEl.style.display = 'block';
-    resultEl.textContent = idea;
+  $('#openSurpriseBtn').onclick = () => {
+    openSheetModal('🎲 Surprise us', (body) => {
+      body.innerHTML = `
+        <p class="helper-text">A random idea for the two of you, whenever you're out of ideas.</p>
+        <button class="btn btn-primary btn-sm" id="surpriseBtn">Surprise us</button>
+        <div id="surpriseResult" class="rx-box" style="display:none;margin-top:12px;text-align:left;"></div>
+      `;
+      body.querySelector('#surpriseBtn').onclick = () => {
+        const idea = SURPRISE_IDEAS[Math.floor(Math.random() * SURPRISE_IDEAS.length)];
+        const resultEl = body.querySelector('#surpriseResult');
+        resultEl.style.display = 'block';
+        resultEl.textContent = idea;
+      };
+    });
   };
 
-  $all('.photo-gallery-thumb', panel).forEach(img => {
-    img.onclick = () => openPhotoViewer(img.dataset.full);
-  });
+  const openPhotosBtn = $('#openPhotosBtn');
+  if (openPhotosBtn) openPhotosBtn.onclick = () => {
+    openSheetModal('📸 Our photos', (body) => {
+      body.innerHTML = `<div class="photo-gallery photo-gallery-modal" id="modalPhotoGallery"></div>`;
+      const galleryEl = body.querySelector('#modalPhotoGallery');
+      posts.filter(p => p.photoDataUrl).forEach(p => {
+        const img = document.createElement('img');
+        img.className = 'photo-gallery-thumb';
+        img.src = p.photoDataUrl;
+        img.onclick = () => openPhotoViewer(p.photoDataUrl);
+        galleryEl.appendChild(img);
+      });
+    });
+  };
 
-  const renderKeepsakeList = () => {
-    const listEl = $('#keepsakeList');
-    const keepsakes = Storage.getKeepsakes();
-    if (keepsakes.length === 0) {
-      listEl.innerHTML = `<p class="helper-text">Nothing yet — add the first one.</p>`;
-      return;
-    }
-    listEl.innerHTML = '';
-    keepsakes.forEach(k => {
-      const row = document.createElement('div');
-      row.className = 'keepsake-row';
-      row.innerHTML = `
-        <span class="post-avatar" style="background:${k.authorColor || 'var(--accent)'};width:20px;height:20px;font-size:9px;">${k.authorProfile ? avatarFor(k.authorProfile) : '?'}</span>
-        <span class="keepsake-text">${escapeHtml(k.text)}</span>
-        ${k.authorProfile === activeName ? '<button class="keepsake-remove" title="Remove">×</button>' : ''}
+  $('#openReasonsBtn').onclick = () => {
+    openSheetModal('💕 Reasons why', (body) => {
+      body.innerHTML = `
+        <p class="helper-text">A running, permanent list — unlike the feed, nothing here ever scrolls away.</p>
+        <div class="row">
+          <input id="keepsakeInput" placeholder="One reason, big or small…" maxlength="140">
+          <button class="btn btn-sm btn-primary" id="addKeepsakeBtn" style="flex:0 0 auto;">Add</button>
+        </div>
+        <div id="keepsakeList" class="keepsake-list"></div>
       `;
-      const removeBtn = row.querySelector('.keepsake-remove');
-      if (removeBtn) removeBtn.onclick = () => {
-        Storage.removeKeepsake(k.id, activeName);
+      const renderKeepsakeList = () => {
+        const listEl = body.querySelector('#keepsakeList');
+        const keepsakes = Storage.getKeepsakes();
+        if (keepsakes.length === 0) {
+          listEl.innerHTML = `<p class="helper-text">Nothing yet — add the first one.</p>`;
+          return;
+        }
+        listEl.innerHTML = '';
+        keepsakes.forEach(k => {
+          const row = document.createElement('div');
+          row.className = 'keepsake-row';
+          row.innerHTML = `
+            <span class="post-avatar" style="background:${k.authorColor || 'var(--accent)'};width:20px;height:20px;font-size:9px;">${k.authorProfile ? avatarFor(k.authorProfile) : '?'}</span>
+            <span class="keepsake-text">${escapeHtml(k.text)}</span>
+            ${k.authorProfile === activeName ? '<button class="keepsake-remove" title="Remove">×</button>' : ''}
+          `;
+          const removeBtn = row.querySelector('.keepsake-remove');
+          if (removeBtn) removeBtn.onclick = () => { Storage.removeKeepsake(k.id, activeName); pushImmediate(); renderKeepsakeList(); };
+          listEl.appendChild(row);
+        });
+      };
+      renderKeepsakeList();
+      body.querySelector('#addKeepsakeBtn').onclick = () => {
+        const input = body.querySelector('#keepsakeInput');
+        const text = input.value.trim();
+        if (!text) return;
+        Storage.addKeepsake(text, activeName, settings.tagColor);
+        input.value = '';
         pushImmediate();
         renderKeepsakeList();
       };
-      listEl.appendChild(row);
+      body.querySelector('#keepsakeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') body.querySelector('#addKeepsakeBtn').click(); });
     });
   };
-  renderKeepsakeList();
-
-  $('#addKeepsakeBtn').onclick = () => {
-    const input = $('#keepsakeInput');
-    const text = input.value.trim();
-    if (!text) return;
-    Storage.addKeepsake(text, activeName, settings.tagColor);
-    input.value = '';
-    pushImmediate();
-    renderKeepsakeList();
-  };
-  $('#keepsakeInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') $('#addKeepsakeBtn').click();
-  });
 
   const renderPhotoPreview = () => {
     const wrap = $('#photoPreviewWrap');
@@ -2316,14 +2399,25 @@ let todaySetsCacheDate = null;
 
 function captureExerciseSetsToCache(exId, setsWrap) {
   const rows = $all('.set-row:not(.set-header)', setsWrap);
-  todaySetsCache[exId] = rows.map(row => ({
-    weightVal: row.querySelector('.set-weight').value,
-    repsVal: row.querySelector('.set-reps').value,
-    rpeVal: row.querySelector('.set-rpe').value,
-    weightPh: row.querySelector('.set-weight').placeholder,
-    repsPh: row.querySelector('.set-reps').placeholder,
-    rpePh: row.querySelector('.set-rpe').placeholder
-  }));
+  todaySetsCache[exId] = rows.map(row => {
+    if (row.classList.contains('set-row-advanced')) {
+      return {
+        advancedType: row.dataset.advancedType,
+        stages: $all('.adv-stage-row', row).map(sr => ({
+          weight: sr.querySelector('.adv-stage-weight').value,
+          reps: sr.querySelector('.adv-stage-reps').value
+        }))
+      };
+    }
+    return {
+      weightVal: row.querySelector('.set-weight').value,
+      repsVal: row.querySelector('.set-reps').value,
+      rpeVal: row.querySelector('.set-rpe').value,
+      weightPh: row.querySelector('.set-weight').placeholder,
+      repsPh: row.querySelector('.set-reps').placeholder,
+      rpePh: row.querySelector('.set-rpe').placeholder
+    };
+  });
   const { name: activeName } = Profiles.getActive();
   Storage.saveTodayDraft(activeName, todaySetsCacheDate, todaySetsCache);
 }
@@ -2333,6 +2427,10 @@ function restoreExerciseSetsFromCache(exId, setsWrap, unit) {
   if (!cached || cached.length === 0) return false;
   resetSetsContainer(setsWrap, unit);
   cached.forEach(c => {
+    if (c.advancedType) {
+      addAdvancedSetRow(setsWrap, c.advancedType, unit, c.stages);
+      return;
+    }
     addSetRow(setsWrap, c.weightPh, c.repsPh, unit, c.rpePh);
     const row = setsWrap.lastElementChild;
     row.querySelector('.set-weight').value = c.weightVal;
@@ -2467,7 +2565,7 @@ function renderTodayTab() {
     card.dataset.exerciseId = ex.id;
     card.innerHTML = `
       <h3>${ex.name} <span class="exercise-meta">· ${ex.muscle}</span></h3>
-      ${lastEntry ? `<div class="prev-session">Last time: ${lastEntry.sets.map(s => `${s.weight}${ex.unit}×${s.reps}`).join(', ')} (avg RPE ${(lastEntry.sets.reduce((a,s)=>a+(Number(s.rpe)||8),0)/lastEntry.sets.length).toFixed(1)})</div>` : ''}
+      ${lastEntry ? `<div class="prev-session">Last time: ${lastEntry.sets.map(s => formatSetForDisplay(s, ex.unit)).join(', ')} (avg RPE ${(lastEntry.sets.map(Progression.normalizeSetForProgression).reduce((a,s)=>a+(Number(s.rpe)||8),0)/lastEntry.sets.length).toFixed(1)})</div>` : ''}
       <div class="rx-box ${upcomingType !== 'train' ? upcomingType : ''}">
         Target: <strong>${rx.sets} × ${rx.reps} @ ${fmtWeight(rx.weight, ex.unit)}</strong> <span class="exercise-meta">(rep range: ${ex.repLow}-${ex.repHigh})</span><br>${rx.note}
       </div>
@@ -2478,11 +2576,13 @@ function renderTodayTab() {
       <div class="sets-log" style="margin-top:10px;"></div>
       <div class="row" style="margin-top:8px;flex-wrap:wrap;">
         <button class="btn btn-sm add-set-btn">+ Add set</button>
+        <button class="btn btn-sm add-adv-set-btn">+ Add advanced set</button>
         ${lastEntry ? '<button class="btn btn-sm copy-last-btn">Copy last time\'s numbers</button>' : ''}
         ${ex.type === 'compound' ? '<button class="btn btn-sm plates-btn">Show plates</button>' : ''}
         <button class="btn btn-sm cue-btn">Get form cue</button>
         <button class="btn btn-sm rest-btn">Start rest timer</button>
       </div>
+      <div class="adv-type-picker-slot"></div>
       <div class="rest-timer-slot"></div>
     `;
 
@@ -2503,14 +2603,36 @@ function renderTodayTab() {
     }
     captureExerciseSetsToCache(ex.id, setsWrap); // seed the cache to match what's on screen right away
     setsWrap.addEventListener('input', () => captureExerciseSetsToCache(ex.id, setsWrap));
-    new MutationObserver(() => captureExerciseSetsToCache(ex.id, setsWrap)).observe(setsWrap, { childList: true });
+    new MutationObserver(() => captureExerciseSetsToCache(ex.id, setsWrap)).observe(setsWrap, { childList: true, subtree: true });
 
     card.querySelector('.add-set-btn').onclick = () => addSetRow(setsWrap, rx.weight, rx.reps, ex.unit);
+
+    card.querySelector('.add-adv-set-btn').onclick = () => {
+      const slot = card.querySelector('.adv-type-picker-slot');
+      if (slot.innerHTML) { slot.innerHTML = ''; return; }
+      const suggested = ADVANCED_SET_SUGGESTIONS[ex.muscle];
+      slot.innerHTML = `
+        <p class="helper-text" style="margin-top:6px;">Counts as one set toward your total, however many stages you log.</p>
+        <div class="builder-chip-group" id="advTypeChips-${ex.id}"></div>
+      `;
+      const chipWrap = slot.querySelector(`#advTypeChips-${ex.id}`);
+      Object.entries(ADVANCED_SET_LABELS).forEach(([key, label]) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'builder-chip';
+        chip.textContent = key === suggested ? `${label} ⭐ suggested for ${ex.muscle}` : label;
+        chip.onclick = () => { addAdvancedSetRow(setsWrap, key, ex.unit); slot.innerHTML = ''; };
+        chipWrap.appendChild(chip);
+      });
+    };
 
     const copyBtn = card.querySelector('.copy-last-btn');
     if (copyBtn) copyBtn.onclick = () => {
       resetSetsContainer(setsWrap, ex.unit);
-      lastEntry.sets.forEach(s => addSetRow(setsWrap, s.weight, s.reps, ex.unit, s.rpe));
+      lastEntry.sets.forEach(s => {
+        if (s.advanced) addAdvancedSetRow(setsWrap, s.advanced, ex.unit, s.stages);
+        else addSetRow(setsWrap, s.weight, s.reps, ex.unit, s.rpe);
+      });
       toast("Filled in with last time's numbers.");
     };
 
@@ -2547,11 +2669,7 @@ function renderTodayTab() {
   $('#saveSessionBtn').onclick = () => {
     const getSets = (exId) => {
       const card = list.querySelector(`.card[data-exercise-id="${exId}"]`);
-      return $all('.set-row:not(.set-header)', card).map(row => ({
-        weight: readNumberInput(row.querySelector('.set-weight')),
-        reps: readNumberInput(row.querySelector('.set-reps')),
-        rpe: readNumberInput(row.querySelector('.set-rpe')) || 8
-      }));
+      return $all('.set-row:not(.set-header)', card).map(readSetRow);
     };
     const incomplete = findIncompleteExercise(exercises, getSets);
     if (incomplete) { toast(`Fill out "${incomplete}" before saving — every exercise needs at least one set with weight and reps.`); return; }
@@ -2572,7 +2690,11 @@ function findIncompleteExercise(exercises, getSetsForExercise) {
   for (const ex of exercises) {
     const sets = getSetsForExercise(ex.id) || [];
     if (sets.length === 0) return ex.name;
-    if (sets.some(s => !s.weight || !s.reps)) return ex.name;
+    const invalid = sets.some(s => {
+      if (s.advanced) return !s.stages || s.stages.length < 2 || s.stages.some(st => !st.weight || !st.reps);
+      return !s.weight || !s.reps;
+    });
+    if (invalid) return ex.name;
   }
   return null;
 }
@@ -2594,7 +2716,6 @@ function finalizeSession(templateDay, exercises, logs, getSetsForExercise, chirp
 
   const tokensEarned = (settings.tokensPerWorkout || 10) + prCount * (settings.tokensPerPR || 15);
   Storage.addTokens(tokensEarned, `Completed ${templateDay}'s workout${prCount > 0 ? ` + ${prCount} PR${prCount > 1 ? 's' : ''}` : ''}`);
-  for (let i = 0; i < prCount; i++) Storage.addBonusSpin('New PR');
 
   const prLine = prCount > 0 ? ` (${prCount} new PR${prCount > 1 ? 's' : ''} 🎉)` : '';
   const chirpLine = chirp && chirp.trim() ? ` — "${chirp.trim()}"` : '';
@@ -2715,11 +2836,7 @@ function exitWorkoutMode() {
 function saveWorkoutModeCurrentSets(exId) {
   const setsWrap = $('#wmSetsLog');
   if (!setsWrap) return;
-  workoutMode.setsCache[exId] = $all('.set-row:not(.set-header)', setsWrap).map(row => ({
-    weight: readNumberInput(row.querySelector('.set-weight')),
-    reps: readNumberInput(row.querySelector('.set-reps')),
-    rpe: readNumberInput(row.querySelector('.set-rpe')) || 8
-  }));
+  workoutMode.setsCache[exId] = $all('.set-row:not(.set-header)', setsWrap).map(readSetRow);
 }
 
 function renderWorkoutModeScreen(upcomingType, logs, settings) {
@@ -2733,7 +2850,7 @@ function renderWorkoutModeScreen(upcomingType, logs, settings) {
   const isLast = workoutMode.idx === workoutMode.exercises.length - 1;
 
   const lastEntry = exLogs.length > 0 ? exLogs[exLogs.length - 1] : null;
-  const lastSummary = lastEntry ? (lastEntry.sets || []).map(s => `${fmtWeight(s.weight, ex.unit)}×${s.reps}`).join(', ') : null;
+  const lastSummary = lastEntry ? (lastEntry.sets || []).map(s => formatSetForDisplay(s, ex.unit)).join(', ') : null;
 
   overlay.innerHTML = `
     <div class="wm-header">
@@ -2749,10 +2866,12 @@ function renderWorkoutModeScreen(upcomingType, logs, settings) {
         <span class="exercise-meta">Aiming for ${ex.repLow}-${ex.repHigh} reps per set</span><br>${rx.note}
       </div>
       <div class="sets-log" id="wmSetsLog" style="max-width:420px;margin:0 auto;"></div>
-      <div class="row" style="justify-content:center;margin-top:12px;">
+      <div class="row" style="justify-content:center;margin-top:12px;flex-wrap:wrap;">
         <button class="btn btn-sm" id="wmAddSetBtn">+ Add set</button>
+        <button class="btn btn-sm" id="wmAddAdvSetBtn">+ Add advanced set</button>
         <button class="btn btn-sm" id="wmRestBtn">Start rest timer</button>
       </div>
+      <div id="wmAdvTypeSlot" style="max-width:420px;margin:0 auto;"></div>
       <div id="wmRestSlot" style="text-align:center;"></div>
       ${isLast ? `<input id="wmChirpInput" placeholder="Add a chirp for your household (optional)" maxlength="80" style="max-width:420px;margin:14px auto 0;display:block;">` : ''}
     </div>
@@ -2768,7 +2887,10 @@ function renderWorkoutModeScreen(upcomingType, logs, settings) {
   const cached = workoutMode.setsCache[ex.id];
   if (cached && cached.length) {
     resetSetsContainer(setsWrap, ex.unit);
-    cached.forEach(s => addSetRow(setsWrap, s.weight, s.reps, ex.unit, s.rpe));
+    cached.forEach(s => {
+      if (s.advanced) addAdvancedSetRow(setsWrap, s.advanced, ex.unit, s.stages);
+      else addSetRow(setsWrap, s.weight, s.reps, ex.unit, s.rpe);
+    });
   } else {
     for (let i = 0; i < rx.sets; i++) addSetRow(setsWrap, rx.weight, rx.reps, ex.unit);
   }
@@ -2778,6 +2900,21 @@ function renderWorkoutModeScreen(upcomingType, logs, settings) {
     if (confirm('Exit Workout Mode? Nothing logged so far is saved yet — you can jump back into the regular Today tab and save from there, or return to Workout Mode later this session.')) exitWorkoutMode();
   };
   $('#wmAddSetBtn').onclick = () => addSetRow(setsWrap, rx.weight, rx.reps, ex.unit);
+  $('#wmAddAdvSetBtn').onclick = () => {
+    const slot = $('#wmAdvTypeSlot');
+    if (slot.innerHTML) { slot.innerHTML = ''; return; }
+    const suggested = ADVANCED_SET_SUGGESTIONS[ex.muscle];
+    slot.innerHTML = `<div class="builder-chip-group" id="wmAdvTypeChips"></div>`;
+    const chipWrap = $('#wmAdvTypeChips');
+    Object.entries(ADVANCED_SET_LABELS).forEach(([key, label]) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'builder-chip';
+      chip.textContent = key === suggested ? `${label} ⭐ suggested` : label;
+      chip.onclick = () => { addAdvancedSetRow(setsWrap, key, ex.unit); slot.innerHTML = ''; };
+      chipWrap.appendChild(chip);
+    });
+  };
   $('#wmRestBtn').onclick = () => startRestTimer($('#wmRestSlot'), restSecs, settings.restTimerSound);
   const prevBtn = $('#wmPrevBtn');
   if (prevBtn && workoutMode.idx > 0) prevBtn.onclick = () => { saveWorkoutModeCurrentSets(ex.id); workoutMode.idx--; renderWorkoutModeScreen(upcomingType, logs, settings); };
@@ -2876,6 +3013,28 @@ function playChime(type) {
   } catch (e) { /* audio not available, ignore */ }
 }
 
+// Muscle -> which advanced technique is commonly recommended for it.
+// Not a hard rule, just a starting-point suggestion shown in the picker:
+// drop sets suit isolation/accessory work where you can quickly reduce
+// weight (dumbbells, cables, machines); rest-pause suits compound lifts
+// where changing the load mid-set is impractical (barbell/machine presses,
+// rows); cluster sets suit heavier compound strength work, since the
+// intra-set rest lets you handle more load for more total quality reps.
+const ADVANCED_SET_SUGGESTIONS = {
+  Chest: 'restpause', Back: 'restpause',
+  Quads: 'cluster', Hamstrings: 'cluster', Glutes: 'cluster',
+  Shoulders: 'drop', Biceps: 'drop', Triceps: 'drop', Calves: 'drop', Abs: 'drop'
+};
+const ADVANCED_SET_LABELS = { drop: 'Drop set', cluster: 'Cluster set', restpause: 'Rest-pause' };
+
+// Formats one logged set for display, whether standard or advanced.
+function formatSetForDisplay(s, unit) {
+  if (s.advanced && s.stages) {
+    return `${s.stages.map(st => `${st.weight}${unit}×${st.reps}`).join('→')} (${ADVANCED_SET_LABELS[s.advanced] || s.advanced})`;
+  }
+  return `${s.weight}${unit}×${s.reps}`;
+}
+
 function setsHeaderHTML(unit) {
   return `
     <div class="set-row set-header">
@@ -2912,6 +3071,73 @@ function addSetRow(container, weight, reps, unit, rpe) {
   `;
   row.querySelector('.set-remove').onclick = () => { row.remove(); renumberSets(container); };
   container.appendChild(row);
+}
+
+// An advanced set (drop/cluster/rest-pause) counts as exactly ONE set
+// toward the exercise's set count — it's one array element here, same as
+// a standard set — but holds a sequence of stages instead of a single
+// weight/reps/rpe. No RPE field: the whole point of these techniques is
+// training at or near failure, so RPE would just always read ~9-10.
+function addAdvancedSetRow(container, type, unit, existingStages) {
+  if (!container.querySelector('.set-header')) container.innerHTML = setsHeaderHTML(unit);
+  const row = document.createElement('div');
+  row.className = 'set-row set-row-advanced';
+  row.dataset.advancedType = type;
+  const setNum = $all('.set-row:not(.set-header)', container).length + 1;
+  row.innerHTML = `
+    <div class="adv-set-top">
+      <span class="set-number">${setNum}</span>
+      <span class="pill adv-set-pill">${ADVANCED_SET_LABELS[type]}</span>
+      <button type="button" class="set-remove" aria-label="Remove set" title="Remove set">×</button>
+    </div>
+    <div class="adv-stages"></div>
+    <button type="button" class="btn btn-sm adv-add-stage-btn">+ Add stage</button>
+  `;
+  const stagesWrap = row.querySelector('.adv-stages');
+  const stages = existingStages && existingStages.length ? existingStages : [{ weight: '', reps: '' }, { weight: '', reps: '' }];
+  stages.forEach(s => addAdvancedStageRow(stagesWrap, unit, s.weight, s.reps, type));
+  row.querySelector('.adv-add-stage-btn').onclick = () => addAdvancedStageRow(stagesWrap, unit, '', '', type);
+  row.querySelector('.set-remove').onclick = () => { row.remove(); renumberSets(container); };
+  container.appendChild(row);
+}
+
+function addAdvancedStageRow(stagesWrap, unit, weight, reps, type) {
+  const stageRow = document.createElement('div');
+  stageRow.className = 'adv-stage-row';
+  const stageLabel = type === 'drop'
+    ? (stagesWrap.children.length === 0 ? 'Start' : 'Drop to')
+    : `Stage ${stagesWrap.children.length + 1}`;
+  stageRow.innerHTML = `
+    <span class="adv-stage-label">${stageLabel}</span>
+    <input class="adv-stage-weight" type="number" placeholder="${unit}" value="${weight}">
+    <span class="adv-stage-x">×</span>
+    <input class="adv-stage-reps" type="number" placeholder="reps" value="${reps}">
+    <button type="button" class="adv-stage-remove" aria-label="Remove stage" title="Remove stage">×</button>
+  `;
+  stageRow.querySelector('.adv-stage-remove').onclick = () => {
+    if (stagesWrap.querySelectorAll('.adv-stage-row').length <= 1) return; // always keep at least one stage
+    stageRow.remove();
+  };
+  stagesWrap.appendChild(stageRow);
+}
+
+// Reads whichever kind of row this is — a standard {weight,reps,rpe} set
+// or an advanced {advanced, stages} set — from its actual DOM state.
+function readSetRow(row) {
+  if (row.classList.contains('set-row-advanced')) {
+    const stages = $all('.adv-stage-row', row)
+      .map(sr => ({
+        weight: Number(sr.querySelector('.adv-stage-weight').value) || 0,
+        reps: Number(sr.querySelector('.adv-stage-reps').value) || 0
+      }))
+      .filter(s => s.weight > 0 || s.reps > 0);
+    return { advanced: row.dataset.advancedType, stages };
+  }
+  return {
+    weight: readNumberInput(row.querySelector('.set-weight')),
+    reps: readNumberInput(row.querySelector('.set-reps')),
+    rpe: readNumberInput(row.querySelector('.set-rpe')) || 8
+  };
 }
 
 // Reads a number input's typed value, falling back to its placeholder

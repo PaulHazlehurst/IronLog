@@ -342,7 +342,16 @@ const Storage = {
   hasAnyProfile() { migrateLegacyIfNeeded(); migrateThemeSettings(); return Profiles.list().length > 0; },
 
   getPlan() { return Profiles.getActive().data.plan || emptyPlan(); },
-  savePlan(plan) { Profiles.updateActive(p => p.plan = plan); notifyChanged(); },
+  savePlan(plan) {
+    Profiles.updateActive(p => {
+      p.plan = plan;
+      // Editing your split resets the deload/peak countdown — the whole
+      // point of the cycle is to track weeks of a given plan, so it
+      // shouldn't keep counting from before the change.
+      p.cycle = { ...(p.cycle || defaultProfile().cycle), startDate: mondayOf(isoDate()) };
+    });
+    notifyChanged();
+  },
 
   getLogs() { return Profiles.getActive().data.logs || []; },
   saveLogs(logs) { Profiles.updateActive(p => p.logs = logs); notifyChanged(); },

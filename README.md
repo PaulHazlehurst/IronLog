@@ -175,6 +175,91 @@ style, Taylor becomes Dark mode + Taylor style, Pink/Neon/Sunset/Forest/
 Holiday/Winter all become Dark mode + that style) so nothing resets or
 looks different unless you change it yourself.
 
+## Blackjack: split, double down, real bet-back payout, card animation
+
+- **Split** — when your first two cards match, split into two independent
+  hands (each gets its own new card and its own copy of the wager). Aces
+  get exactly one card per hand and auto-stand, per standard rule.
+- **Double down** — before you've hit, double your wager for exactly one
+  more card, then auto-stand.
+- **The payout is now fully explicit**, which is what you were actually
+  asking for: your wager is deducted the moment you deal, not just netted
+  invisibly. Win, and you get 2x your wager credited back (the original
+  plus an equal profit) — bet 100, get 200 total. A natural blackjack pays
+  3:2 (250 total on a 100 bet). A push returns exactly your wager. This
+  also means a split-into-21 pays as a normal win (2x), not the 3:2 bonus
+  — that's standard casino convention, since it wasn't your original
+  2-card deal.
+- Cards now deal with a small staggered animation (each card in a hand
+  fades/slides in slightly after the previous one) instead of all
+  appearing instantly.
+
+## Home page — decluttered
+
+Real problem: before you even reached the feed, Home stacked eight or
+nine full-width cards — greeting, stats, garden, quick actions, composer,
+Reasons Why, Surprise Us, photo gallery, notification prompt. Reasons Why,
+Surprise Us, and the photo gallery are all things you'd check
+occasionally, not every single time — so they're now a single compact
+row of shortcut buttons that open a bottom-sheet modal with the full
+feature, instead of three permanently-expanded cards. Same functionality,
+a fraction of the scroll.
+
+## A few visual touches — the start of the modernization you asked for
+
+Went with a real, honest scope here rather than promising a full
+redesign I couldn't deliver with care alongside everything else this
+round. What's actually in:
+
+- Cards now have genuine depth (a proper two-layer shadow) instead of a
+  near-flat 1px line.
+- Primary buttons, the active tab, and selected chips all get a soft
+  glow using your current accent color — this is the "neon accent" touch,
+  and it automatically matches whichever of the 9 styles + 3 modes you
+  have active, since it's built on the same CSS variable the rest of the
+  theme system already uses.
+- Switching tabs now fades in smoothly instead of an instant cut.
+- The new bottom-sheet modals (Reasons Why, Surprise Us, Photos) slide up
+  with a proper spring-like animation.
+
+**Not done, and I want to be straight about it:** a full icon system
+replacing emoji in navigation/chrome, and a broader spacing/typography
+consistency pass, are still open — those are genuinely bigger, more
+subjective undertakings I flagged before and didn't want to guess at
+alongside a full feature turn. Happy to keep going on those specifically
+next.
+
+## Advanced set tracking (drop sets, cluster sets, rest-pause)
+
+Switching to an advanced split now has real support, not a workaround:
+
+- **Drop sets, cluster sets, and rest-pause** are all supported as a
+  distinct set type — pick one from "+ Add advanced set" on any exercise
+  (Today tab or Workout Mode), with a suggested technique starred based on
+  the muscle group (drop sets for shoulders/arms/calves/abs, rest-pause
+  for chest/back, cluster sets for quads/hamstrings/glutes — a starting
+  point, not a rule).
+- **No RPE field on advanced sets** — since the entire point is training
+  at or near failure, tracking effort separately would be redundant.
+  Progression math treats these as RPE 9 automatically.
+- **Counts as exactly one set**, regardless of how many stages/drops it
+  has — a 3-stage drop set is one set toward your total, same as a
+  standard set.
+- Fixed the progression engine (1RM estimate, plateau detection, the
+  weight-recommendation logic) to use the first/heaviest stage as the
+  representative effort — found and fixed several spots that would have
+  silently broken (NaN, undefined) on an advanced set otherwise. Also
+  fixed the "Last time" display, "Copy last time's numbers," and the
+  draft-persistence cache, all of which assumed every set was a standard
+  one.
+
+## Weeks-until-deload resets when you edit your split
+
+Editing your plan (any add/remove/edit/replace, or an AI-applied plan or
+suggestion) now resets the deload/peak countdown to start counting from
+that change — centralized in one place (`savePlan`), so every path that
+touches your plan is covered, not just some of them.
+
 ## Fixed: blackjack hand disappearing every ~12 seconds
 
 Confirmed — same class of bug as the earlier ones with forms and workout
