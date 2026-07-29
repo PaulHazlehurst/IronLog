@@ -2349,6 +2349,7 @@ function renderAddExerciseForm(existing, replaceMode) {
   }
 
   function renderDayFieldsStep(def, prior) {
+    const suggested = ADVANCED_SET_SUGGESTIONS[def.muscle];
     container.innerHTML = `
       <div class="card">
         <h3>${isEdit && !isReplace ? 'Edit' : isReplace ? 'Replace with' : 'Add'} — ${state.planDay}</h3>
@@ -2367,7 +2368,14 @@ function renderAddExerciseForm(existing, replaceMode) {
               ${Standards.allLifts().map(l => `<option ${prior?.standardLift === l ? 'selected' : ''}>${l}</option>`).join('')}
             </select>
           </div>
+          <div><label>Default set style</label>
+            <select id="exSetStyle">
+              <option value="standard" ${(!prior?.defaultSetStyle || prior.defaultSetStyle === 'standard') ? 'selected' : ''}>Standard</option>
+              ${Object.entries(ADVANCED_SET_LABELS).map(([key, label]) => `<option value="${key}" ${prior?.defaultSetStyle === key ? 'selected' : ''}>${label}${key === suggested ? ' ⭐ suggested' : ''}</option>`).join('')}
+            </select>
+          </div>
         </div>
+        <p class="helper-text">If set to a technique other than Standard, this exercise's last set defaults to that type automatically whenever you log it — no RPE tracked on it, and it still counts as one set.</p>
         <div class="row" style="margin-top:8px;">
           <button class="btn btn-primary" id="saveExerciseBtn">${isEdit && !isReplace ? 'Save changes' : isReplace ? 'Replace' : 'Save exercise'}</button>
           <button class="btn" id="cancelExerciseBtn">Cancel</button>
@@ -2387,6 +2395,7 @@ function renderAddExerciseForm(existing, replaceMode) {
         type: def.type,
         lowerBody: def.lowerBody,
         standardLift: $('#exStandard', container).value || null,
+        defaultSetStyle: $('#exSetStyle', container).value || 'standard',
         sets: Number($('#exSets', container).value) || 3,
         repLow: Number($('#exRepLow', container).value) || 8,
         repHigh: Number($('#exRepHigh', container).value) || 12,
@@ -2555,6 +2564,17 @@ function commitAdHocWorkout(parsedExercises, cardioActivities, settings) {
   renderTodayTab();
 }
 
+// Populates a fresh (uncached) sets-log for an exercise — if it has a
+// default set style other than standard, the last prescribed set comes
+// pre-built as that advanced type instead of a plain standard row.
+function populateInitialSets(setsWrap, ex, rx) {
+  const style = ex.defaultSetStyle;
+  const hasAdvanced = style && style !== 'standard';
+  const standardCount = hasAdvanced ? Math.max(0, rx.sets - 1) : rx.sets;
+  for (let i = 0; i < standardCount; i++) addSetRow(setsWrap, rx.weight, rx.reps, ex.unit);
+  if (hasAdvanced) addAdvancedSetRow(setsWrap, style, ex.unit);
+}
+
 function renderTodayTab() {
   const today = isoDate();
   const { name: activeName } = Profiles.getActive();
@@ -2716,7 +2736,7 @@ function renderTodayTab() {
     const setsWrap = card.querySelector('.sets-log');
     const restoredFromCache = restoreExerciseSetsFromCache(ex.id, setsWrap, ex.unit);
     if (!restoredFromCache) {
-      for (let i = 0; i < rx.sets; i++) addSetRow(setsWrap, rx.weight, rx.reps, ex.unit);
+      populateInitialSets(setsWrap, ex, rx);
     }
     captureExerciseSetsToCache(ex.id, setsWrap); // seed the cache to match what's on screen right away
     setsWrap.addEventListener('input', () => captureExerciseSetsToCache(ex.id, setsWrap));
@@ -3009,7 +3029,7 @@ function renderWorkoutModeScreen(upcomingType, logs, settings) {
       else addSetRow(setsWrap, s.weight, s.reps, ex.unit, s.rpe);
     });
   } else {
-    for (let i = 0; i < rx.sets; i++) addSetRow(setsWrap, rx.weight, rx.reps, ex.unit);
+    populateInitialSets(setsWrap, ex, rx);
   }
 
   $('#wmExitBtn').onclick = () => {

@@ -1,5 +1,18 @@
 # Iron Log — personal workout hub
 
+## Fixed: no way to select advanced sets when creating an exercise
+
+Real gap — advanced sets only ever existed as a manual, one-off "+ Add
+advanced set" button while actually logging a session. There was no way
+to configure it when actually creating or editing an exercise, which is
+exactly where you were looking for it. Added a "Default set style" field
+right in that form (Standard, or one of the three techniques, with the
+muscle-based suggestion starred) — set it to anything other than
+Standard and that exercise's last set now comes pre-built as that
+technique automatically every time you log it, in both the regular Today
+tab and Workout Mode, instead of you needing to remember to add it
+manually each session.
+
 ## Fixed: "I did something else" only understood traditional weighted sets
 
 Real gap — the parser was rigidly built around exercises with a muscle
