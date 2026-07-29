@@ -1,5 +1,44 @@
 # Iron Log — personal workout hub
 
+## Fixed: light mode's real bug, plus study recall now shows its reasoning
+
+**Light mode** — found the actual cause, and it wasn't a color-tuning
+problem, it was structural: both the top header bar and the mobile bottom
+navigation bar had their background **hardcoded to a fixed dark color**,
+completely ignoring whatever mode was active. So switching to Light mode
+left the two most persistent, always-on-screen pieces of chrome stuck
+dark — a dark bar wedged above and below an otherwise light page. That's
+almost certainly what "looks horrible" was actually pointing at. Fixed
+properly: both now use the mode's real background color. Also fixed the
+phone's status bar tint, which was similarly hardcoded and would've stayed
+dark-themed even with Light mode active in the app itself.
+
+**Study recall** — the AI's reasoning for your score was only ever shown
+in a toast that disappears in a few seconds, then gone for good. Two
+fixes: the prompt itself was only asking for "an encouraging sentence,"
+not an actual explanation — now it explicitly asks the AI to name
+something specific you got right or missed. And that reasoning now gets
+saved with the session, so tapping any past study entry in your history
+expands it to show both what you wrote and why it scored what it did.
+
+**On imports:** for a static, offline-first PWA like this, an actual
+imported icon library or asset would mean an external network dependency
+and more service-worker cache surface for something a plain hand-written
+inline SVG icon does just as well, with zero added risk. If you want the
+tab bar/navigation to look less emoji-driven, that's the concrete thing I'd
+build — say the word and I will, rather than reaching for an import that's
+worse for this specific app's architecture.
+
+**A few other feature ideas, not built, your call:**
+- A weekly recap card on Home — sessions logged, volume trend, PRs, gifts
+  sent, auto-generated each Monday.
+- Flagging "this hurt" on a specific exercise for a session, so repeated
+  flags could surface in Plan Review as a real signal, not just a note to
+  yourself you have to remember.
+- A streak-freeze (bank one automatically, from vacation mode or hitting a
+  weekly target) to protect a streak through a day you genuinely can't
+  train and don't want to do a bodyweight substitute either.
+
 A static, mobile-friendly workout tracker: set a weekly plan once, it repeats
 until you change it, and each week's weight/rep targets are generated from
 your last logged session using progressive-overload rules (double

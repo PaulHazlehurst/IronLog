@@ -675,12 +675,12 @@ const Storage = {
   },
 
   getStudyLog() { return Storage.getWellness(Profiles.activeName()).studyLog.slice().reverse(); },
-  addStudySession(subject, minutes, recallText, bonus) {
+  addStudySession(subject, minutes, recallText, bonus, feedback) {
     const base = Math.round(minutes * 0.5);
     Profiles.updateActive(p => {
       p.wellness = p.wellness || defaultProfile().wellness;
       p.wellness.studyLog = [...(p.wellness.studyLog || []), {
-        id: uid(), subject, minutes, recallText: recallText || '', bonus: bonus || 0, date: isoDate(), createdAt: new Date().toISOString()
+        id: uid(), subject, minutes, recallText: recallText || '', bonus: bonus || 0, feedback: feedback || '', date: isoDate(), createdAt: new Date().toISOString()
       }].slice(-200);
     });
     Storage.addTokens(base + (bonus || 0), `Studied ${subject} (${minutes}m)${bonus ? ` + ${bonus} recall bonus` : ''}`);

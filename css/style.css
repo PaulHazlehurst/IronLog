@@ -7,7 +7,9 @@
    ============================================================ */
 :root {
   --bg: #101114;
+  --bg-rgb: 16, 17, 20;
   --surface: #16181C;
+  --surface-rgb: 22, 24, 28;
   --surface-2: #1D2024;
   --border: #2A2D33;
   --text: #E9EAED;
@@ -34,7 +36,9 @@
    ============================================================ */
 [data-mode="light"] {
   --bg: #F4F5F7;
+  --bg-rgb: 244, 245, 247;
   --surface: #FFFFFF;
+  --surface-rgb: 255, 255, 255;
   --surface-2: #EDEFF3;
   --border: #DBDFE6;
   --text: #1B1E24;
@@ -45,7 +49,9 @@
 
 [data-mode="night"] {
   --bg: #000000;
+  --bg-rgb: 0, 0, 0;
   --surface: #0A0A0B;
+  --surface-rgb: 10, 10, 11;
   --surface-2: #131315;
   --border: #232326;
   --text: #E4E4E7;
@@ -222,7 +228,7 @@ svg text {
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
-  background: rgba(16, 17, 20, 0.85);
+  background: rgba(var(--bg-rgb), 0.85);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   z-index: 10;
@@ -297,7 +303,7 @@ svg text {
   .tab-nav {
     position: fixed;
     bottom: 0; left: 0; right: 0;
-    background: rgba(22, 24, 28, 0.92);
+    background: rgba(var(--surface-rgb), 0.92);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
     border-top: 1px solid var(--border);

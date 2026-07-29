@@ -66,11 +66,16 @@ function avatarFor(name) {
 
 function fmtWeight(w, unit) { return `${w}${unit}`; }
 
+const MODE_BG_COLORS = { dark: '#101114', light: '#F4F5F7', night: '#000000' };
+
 function applyTheme() {
   const s = Storage.getSettings();
-  document.documentElement.dataset.mode = s.mode || 'dark';
+  const mode = s.mode || 'dark';
+  document.documentElement.dataset.mode = mode;
   document.documentElement.dataset.style = s.style || 'iron';
   document.documentElement.dataset.font = s.fontStyle || 'modern';
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeColorMeta) themeColorMeta.setAttribute('content', MODE_BG_COLORS[mode] || MODE_BG_COLORS.dark);
   applyAmbientEffect();
 }
 
@@ -1149,14 +1154,35 @@ function renderStudySection(area, activeName) {
   if (log.length === 0) {
     historyEl.innerHTML = `<div class="empty-state">No study sessions logged yet.</div>`;
   } else {
-    historyEl.innerHTML = log.slice(0, 20).map(s => `
-      <div class="exercise-row">
+    historyEl.innerHTML = '';
+    log.slice(0, 20).forEach(s => {
+      const row = document.createElement('div');
+      row.className = 'exercise-row';
+      row.style.flexDirection = 'column';
+      row.style.alignItems = 'stretch';
+      if (s.feedback || s.recallText) row.style.cursor = 'pointer';
+      row.innerHTML = `
         <div>
           <div class="exercise-name">${escapeHtml(s.subject)}</div>
-          <div class="exercise-meta">${s.minutes}m · ${s.date}${s.bonus ? ` · +${s.bonus} recall bonus` : ''}</div>
+          <div class="exercise-meta">${s.minutes}m · ${s.date}${s.bonus ? ` · +${s.bonus} recall bonus` : ''}${s.feedback ? ' · tap to see why' : ''}</div>
         </div>
-      </div>
-    `).join('');
+        <div class="study-recall-detail" style="display:none;"></div>
+      `;
+      if (s.feedback || s.recallText) {
+        row.onclick = () => {
+          const detail = row.querySelector('.study-recall-detail');
+          const open = detail.style.display !== 'none';
+          detail.style.display = open ? 'none' : 'block';
+          if (!open) {
+            detail.innerHTML = `
+              ${s.recallText ? `<p class="helper-text" style="margin-top:8px;"><strong>What you wrote:</strong> ${escapeHtml(s.recallText)}</p>` : ''}
+              ${s.feedback ? `<p class="helper-text" style="margin-top:6px;"><strong>Why it scored ${s.bonus}/50:</strong> ${escapeHtml(s.feedback)}</p>` : ''}
+            `;
+          }
+        };
+      }
+      historyEl.appendChild(row);
+    });
   }
 
   $('#logStudyBtn', area).onclick = () => {
@@ -1180,7 +1206,7 @@ function renderStudySection(area, activeName) {
       btn.disabled = true; btn.textContent = 'Evaluating…';
       const result = await AI.evaluateStudyRecall(subject, minutes, recallText);
       const bonus = result.ok ? result.score : 0;
-      const total = Storage.addStudySession(subject, minutes, recallText, bonus);
+      const total = Storage.addStudySession(subject, minutes, recallText, bonus, result.ok ? result.feedback : '');
       pushImmediate();
       toast(result.ok
         ? `+${total} tokens total (${bonus} recall bonus). ${result.feedback || ''}`
