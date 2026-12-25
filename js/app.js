@@ -269,55 +269,43 @@ function renderLookPickers(rerender) {
 }
 
 function allPlanExercises() {
-  const plan = Storage.getPlan();
+  const plan = Storage.getPlan(), ix = Exercises.index();
   const seen = new Map();
   Object.entries(plan.days).forEach(([day, list]) => {
     (list || []).forEach(ex => {
-      const key = ex.exerciseDefId || normalizedExerciseName(ex.name);
+      const key = ix.idOf(ex);
       if (!seen.has(key)) seen.set(key, { ...ex, day });
     });
   });
   return [...seen.values()];
 }
 
-function normalizedExerciseName(name) { return (name || '').trim().toLowerCase(); }
-
-// Every exercise slot across the whole plan that shares this identity —
-// e.g. "Chest Press" on Monday, Wednesday, and Friday are three separate
-// plan entries (three separate IDs) but the same real exercise, so their
-// history needs to be pooled for progression/PRs to actually work right.
-function exerciseIdsForName(name, plan) {
-  const target = normalizedExerciseName(name);
-  const ids = [];
-  Object.values(plan.days).forEach(dayList => {
-    (dayList || []).forEach(e => { if (normalizedExerciseName(e.name) === target) ids.push(e.id); });
-  });
-  return ids;
-}
-
-// Prefers exerciseDefId (set by anything added through the exercise
-// library going forward) — a stable, unambiguous link that survives even
-// if the exercise's display name or plan slot ever changes. Falls back to
-// name-matching for older entries created before the library existed.
-function logsForExercise(ex, logs, plan) {
-  const cycle = Storage.getCycle();
-  if (ex.exerciseDefId) {
-    const direct = logs
-      .flatMap(l => (l.exercises || [])
-        .filter(e => e.exerciseDefId === ex.exerciseDefId)
-        .map(e => ({ date: l.date, offPlan: Progression.offPlanFor(l, cycle), ...e })));
-    return direct.sort((a, b) => new Date(a.date) - new Date(b.date));
-  }
-  const idSet = new Set(exerciseIdsForName(ex.name, plan));
+// Every time this exercise was logged, on any day of the week, oldest first.
+function logsForExercise(ex, logs) {
+  const cycle = untilSaved('cycle', Storage.getCycle), ix = Exercises.index();
+  const id = ix.idOf(ex);
   return logs
     .flatMap(l => (l.exercises || [])
-      .filter(e => idSet.has(e.exerciseId))
+      .filter(e => ix.idOf(e) === id)
       .map(e => ({ date: l.date, offPlan: Progression.offPlanFor(l, cycle), ...e })))
-    .sort((a, b) => new Date(a.date) - new Date(b.date));
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-function bestOneRmEver(ex, logs, plan) {
-  const entries = logsForExercise(ex, logs, plan);
+// Today's target for a plan slot, before how you feel is taken into account.
+function targetFor(ex, logs) {
+  const cycle = untilSaved('cycle', Storage.getCycle);
+  return Progression.nextPrescription(ex, logsForExercise(ex, logs), Progression.weekType(cycle, Progression.weekNumberFor(cycle, isoDate())));
+}
+
+// The heaviest weight lifted on anything that counts toward a strength level.
+function bestForLift(lift, plan, logs) {
+  const ix = Exercises.index();
+  const ids = new Set(Object.values(plan.days).flat().filter(e => e.standardLift === lift).map(e => ix.idOf(e)));
+  return Math.max(0, ...logs.flatMap(l => (l.exercises || []).filter(e => ids.has(ix.idOf(e))).map(e => Progression.topSetOf(e).weight)));
+}
+
+function bestOneRmEver(ex, logs) {
+  const entries = logsForExercise(ex, logs);
   let best = { oneRm: 0, date: null };
   entries.forEach(e => {
     const top = Progression.topSetOf(e);
@@ -1329,6 +1317,7 @@ function renderPlanTab() {
   const panel = $('#panel-plan');
   const dayExercises = plan.days[state.planDay] || [];
   const daySets = dayExercises.reduce((a, e) => a + Number(e.sets || 0), 0);
+  const pairs = Exercises.possibleDuplicates();
   panel.innerHTML = `
     <div class="day-tabs" id="planDayTabs"></div>
     <div class="section-head"><h2>${state.planDay}</h2><span>${dayExercises.length ? `${dayExercises.length} exercise${dayExercises.length === 1 ? '' : 's'}, ${daySets} sets` : 'Rest day'}</span></div>
@@ -1337,7 +1326,8 @@ function renderPlanTab() {
       <button class="btn btn-primary" id="addExerciseBtn">Add exercise</button>
       <button class="btn" id="copyDayBtn">Copy a day</button>
     </div>
-    <div id="addExerciseForm"></div>
+    ${duplicateCardHTML(pairs)}
+    ${combinedExercises().length ? '<button class="link-row" id="combinedBtn"><span>Combined exercises</span></button>' : ''}
     <div class="section-head"><h3>Plan tools</h3></div>
     <div class="card">
       <h3>Review my week</h3>
@@ -1362,6 +1352,8 @@ function renderPlanTab() {
       <div id="planBuilderForm"></div>
     </div>
   `;
+  wireDuplicateCard(pairs);
+  if ($('#combinedBtn')) $('#combinedBtn').onclick = openCombinedSheet;
   $('#openBuilderBtn').onclick = () => renderPlanBuilderForm();
   $('#reviewPlanBtn').onclick = () => runPlanReview(plan);
   $('#askPresetBtn').onclick = () => askPresetQuestion(plan);
@@ -1393,22 +1385,23 @@ function renderPlanTab() {
 
   const list = $('#planExerciseList');
   const save = () => { Storage.savePlan(plan); renderPlanTab(); };
-  const openForm = (ex, replace) => {
-    renderAddExerciseForm(ex, replace);
-    $('#addExerciseForm').scrollIntoView({ block: 'start', behavior: 'smooth' });
-  };
+  const day = state.planDay, logs = Storage.getLogs(), ix = Exercises.index();
+  const edit = ex => openExerciseSettings({ ...ex, ...(ix.get(ix.idOf(ex)) || {}) }, day, { slot: ex });
+  const replace = ex => openExercisePicker(`Replace ${escapeHtml(ex.name)}`, def => openExerciseSettings(def, day, { slot: ex, replace: true }), day);
   if (dayExercises.length === 0) list.innerHTML = `<p class="empty-state">Nothing here yet. Add an exercise to train on ${state.planDay}s.</p>`;
   dayExercises.forEach((ex, idx) => {
     const row = document.createElement('button');
+    const also = DAYS.filter(d => d !== day && (plan.days[d] || []).some(e => ix.idOf(e) === ix.idOf(ex))).map(d => d.slice(0, 3));
+    const next = targetFor(ex, logs);
     row.className = 'ex-item';
     row.innerHTML = `
-      <span class="ex-item-main"><strong>${escapeHtml(ex.name)}</strong><span>${escapeHtml(ex.muscle)}</span></span>
-      <span class="ex-item-target"><strong>${ex.sets} × ${ex.repLow}–${ex.repHigh}</strong><span>${Number(ex.currentWeight) > 0 ? `from ${ex.currentWeight} ${ex.unit}` : 'Bodyweight'}</span></span>`;
+      <span class="ex-item-main"><strong>${escapeHtml(ex.name)}</strong><span>${escapeHtml(ex.muscle)}${also.length ? `, also ${also.join(' and ')}` : ''}</span></span>
+      <span class="ex-item-target"><strong>${ex.sets} × ${ex.repLow}–${ex.repHigh}</strong><span>${next.weight > 0 ? `next ${next.weight} ${ex.unit}` : 'Bodyweight'}</span></span>`;
     row.onclick = () => {
       const swap = (to) => { const arr = plan.days[state.planDay]; [arr[idx], arr[to]] = [arr[to], arr[idx]]; save(); };
       const options = [
-        ['Edit sets, reps and weight', '', () => openForm(ex)],
-        ['Replace with another exercise', '', () => openForm(ex, true)]
+        ['Edit sets, reps and weight', '', () => edit(ex)],
+        ['Replace with another exercise', '', () => replace(ex)]
       ];
       if (idx > 0) options.push(['Move up', '', () => swap(idx - 1)]);
       if (idx < dayExercises.length - 1) options.push(['Move down', '', () => swap(idx + 1)]);
@@ -1422,7 +1415,7 @@ function renderPlanTab() {
     list.appendChild(row);
   });
 
-  $('#addExerciseBtn').onclick = () => openForm();
+  $('#addExerciseBtn').onclick = () => openExercisePicker(`Add to ${day}`, def => openExerciseSettings(def, day), day);
 }
 
 const EQUIPMENT_OPTIONS = ['Barbell', 'Dumbbells', 'Machines', 'Cables', 'Bodyweight only', 'Kettlebells', 'Bands'];
@@ -1506,10 +1499,8 @@ function renderPlanBuilderForm() {
 // attached. Used anywhere exercises get created outside the manual
 // picker flow: the AI plan builder and AI suggestion "add" actions.
 function linkExerciseToLibrary(ex) {
-  const def = Storage.findOrCreateLibraryExercise({
-    name: ex.name, muscle: ex.muscle, equipment: ex.equipment, type: ex.type, lowerBody: ex.lowerBody
-  });
-  return { ...ex, exerciseDefId: def.id, name: def.name, muscle: def.muscle, equipment: def.equipment, type: def.type, lowerBody: def.lowerBody };
+  const def = Storage.findOrCreateLibraryExercise(ex);
+  return { ...ex, exerciseDefId: def.id, name: def.name, muscle: def.muscle, equipment: def.equipment, type: def.type, lowerBody: def.lowerBody, standardLift: ex.standardLift || def.standardLift || null };
 }
 
 function linkPlanToLibrary(plan) {
@@ -1720,208 +1711,6 @@ function applySuggestion(s) {
   return { ok: true };
 }
 
-function renderAddExerciseForm(existing, replaceMode) {
-  const settings = Storage.getSettings();
-  const container = $('#addExerciseForm');
-  const isEdit = !!existing && !replaceMode;
-  const isReplace = !!existing && replaceMode;
-
-  // Local wizard state — not global app state, this form's lifecycle is
-  // short and self-contained.
-  let pickedDef = (isEdit && !isReplace && existing?.exerciseDefId) ? Storage.getLibraryExercise(existing.exerciseDefId) : null;
-  let pickedMuscle = pickedDef?.muscle || null;
-  let creatingNew = false;
-
-  function render() {
-    // Editing day-specific fields on an already-linked exercise skips the
-    // picker entirely — identity is locked unless you hit Replace.
-    if (isEdit && pickedDef) { renderDayFieldsStep(pickedDef, existing); return; }
-    if (isEdit && !pickedDef && !pickedMuscle && existing?.muscle) {
-      // Legacy exercise (or one whose library link no longer exists) —
-      // let editing it also link it in, using its current muscle as a
-      // head start into the picker.
-      pickedMuscle = existing.muscle;
-    }
-    if (creatingNew) { renderCreateStep(); return; }
-    if (!pickedMuscle) { renderMuscleStep(); return; }
-    if (!pickedDef) { renderPickStep(); return; }
-    renderDayFieldsStep(pickedDef, existing);
-  }
-
-  function renderMuscleStep() {
-    container.innerHTML = `
-      <div class="card">
-        <h3>${isReplace ? 'Replace exercise' : isEdit ? 'Link this exercise' : 'Add exercise'}, ${state.planDay}</h3>
-        ${isEdit && !isReplace ? `<p class="helper-text">This exercise (${escapeHtml(existing.name)}) isn't linked to your library yet — pick a matching exercise below, or create it, so progress tracks correctly across days.</p>` : ''}
-        <label>What body part are you training?</label>
-        <div class="builder-chip-group" id="muscleChips"></div>
-        <button class="btn btn-sm" id="cancelExerciseBtn" style="margin-top:10px;">Cancel</button>
-      </div>
-    `;
-    const wrap = $('#muscleChips', container);
-    MUSCLES.forEach(m => {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'builder-chip';
-      chip.textContent = m;
-      chip.onclick = () => { pickedMuscle = m; render(); };
-      wrap.appendChild(chip);
-    });
-    $('#cancelExerciseBtn').onclick = () => { container.innerHTML = ''; };
-  }
-
-  function renderPickStep() {
-    const options = Storage.getExerciseLibrary().filter(d => d.muscle === pickedMuscle);
-    container.innerHTML = `
-      <div class="card">
-        <h3>${isReplace ? 'Replace exercise' : 'Add exercise'}, ${pickedMuscle.toLowerCase()}</h3>
-        ${options.length === 0
-          ? `<p class="helper-text">Nothing in your library for ${pickedMuscle} yet — create the first one.</p>`
-          : `<label>Pick from your library</label><div class="builder-chip-group" id="defChips"></div>`}
-        <button class="btn btn-sm btn-primary" id="createNewDefBtn" style="margin-top:10px;">+ Create new ${pickedMuscle} exercise</button>
-        <button class="btn btn-sm" id="backMuscleBtn" style="margin-top:6px;">← Different body part</button>
-        <button class="btn btn-sm" id="cancelExerciseBtn" style="margin-top:6px;">Cancel</button>
-      </div>
-    `;
-    if (options.length > 0) {
-      const wrap = $('#defChips', container);
-      options.forEach(d => {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'builder-chip';
-        chip.textContent = `${d.name} (${d.equipment})`;
-        chip.onclick = () => { pickedDef = d; render(); };
-        wrap.appendChild(chip);
-      });
-    }
-    $('#createNewDefBtn').onclick = () => { creatingNew = true; render(); };
-    $('#backMuscleBtn').onclick = () => { pickedMuscle = null; render(); };
-    $('#cancelExerciseBtn').onclick = () => { container.innerHTML = ''; };
-  }
-
-  function renderCreateStep() {
-    container.innerHTML = `
-      <div class="card">
-        <h3>New ${pickedMuscle} exercise</h3>
-        <p class="helper-text">This gets added to your exercise library — you'll be able to pick it again on any day, and its progress will always be pooled together.</p>
-        <input id="newDefName" placeholder="Exercise name, e.g. Incline dumbbell press" style="margin-bottom:8px;">
-        <div class="row">
-          <div><label>Equipment</label>
-            <select id="newDefEquipment">${EQUIPMENT_TYPES.map(eq => `<option>${eq}</option>`).join('')}</select>
-          </div>
-          <div><label>Type</label>
-            <select id="newDefType">
-              <option value="compound">Compound</option>
-              <option value="isolation">Isolation</option>
-            </select>
-          </div>
-        </div>
-        <div class="row">
-          <div><label>Lower body?</label>
-            <select id="newDefLower">
-              <option value="false">No</option>
-              <option value="true">Yes</option>
-            </select>
-          </div>
-        </div>
-        <div class="row" style="margin-top:8px;">
-          <button class="btn btn-sm btn-primary" id="saveDefBtn">Create & select</button>
-          <button class="btn btn-sm" id="backPickBtn">← Back</button>
-        </div>
-      </div>
-    `;
-    $('#saveDefBtn').onclick = () => {
-      const name = $('#newDefName', container).value.trim();
-      if (!name) { toast('Give it a name first.'); return; }
-      const def = Storage.addLibraryExercise({
-        name, muscle: pickedMuscle,
-        equipment: $('#newDefEquipment', container).value,
-        type: $('#newDefType', container).value,
-        lowerBody: $('#newDefLower', container).value === 'true'
-      });
-      pushImmediate();
-      pickedDef = def;
-      creatingNew = false;
-      render();
-    };
-    $('#backPickBtn').onclick = () => { creatingNew = false; render(); };
-  }
-
-  function renderDayFieldsStep(def, prior) {
-    const suggested = ADVANCED_SET_SUGGESTIONS[def.muscle];
-    container.innerHTML = `
-      <div class="card">
-        <h3>${isEdit && !isReplace ? 'Edit' : isReplace ? 'Replace with' : 'Add'}, ${state.planDay}</h3>
-        <div class="exercise-name">${escapeHtml(def.name)}</div>
-        <div class="exercise-meta">${def.muscle} · ${def.equipment} · ${def.type}${!isEdit || isReplace ? ` — <a href="#" id="changeDefLink">change</a>` : ''}</div>
-        <div class="row" style="margin-top:10px;">
-          <div><label>Sets</label><input id="exSets" type="number" value="${prior?.sets ?? 3}" min="1"></div>
-          <div><label>Rep range low</label><input id="exRepLow" type="number" value="${prior?.repLow ?? 8}" min="1"></div>
-          <div><label>Rep range high</label><input id="exRepHigh" type="number" value="${prior?.repHigh ?? 12}" min="1"></div>
-          <div><label>${prior ? 'Current' : 'Starting'} weight (${settings.units})</label><input id="exWeight" type="number" value="${prior?.currentWeight ?? 45}" min="0"></div>
-        </div>
-        <div class="row">
-          <div><label>Counts toward tier (optional)</label>
-            <select id="exStandard">
-              <option value="">None</option>
-              ${Standards.allLifts().map(l => `<option ${prior?.standardLift === l ? 'selected' : ''}>${l}</option>`).join('')}
-            </select>
-          </div>
-          <div><label>Default set style</label>
-            <select id="exSetStyle">
-              <option value="standard" ${(!prior?.defaultSetStyle || prior.defaultSetStyle === 'standard') ? 'selected' : ''}>Standard</option>
-              ${Object.entries(ADVANCED_SET_LABELS).map(([key, label]) => `<option value="${key}" ${prior?.defaultSetStyle === key ? 'selected' : ''}>${label}${key === suggested ? ' ⭐ suggested' : ''}</option>`).join('')}
-            </select>
-          </div>
-        </div>
-        <p class="helper-text">If set to a technique other than Standard, this exercise's last set defaults to that type automatically whenever you log it — no RPE tracked on it, and it still counts as one set.</p>
-        <div class="row" style="margin-top:8px;">
-          <button class="btn btn-primary" id="saveExerciseBtn">${isEdit && !isReplace ? 'Save changes' : isReplace ? 'Replace' : 'Save exercise'}</button>
-          <button class="btn" id="cancelExerciseBtn">Cancel</button>
-        </div>
-      </div>
-    `;
-    const changeLink = $('#changeDefLink', container);
-    if (changeLink) changeLink.onclick = (e) => { e.preventDefault(); pickedDef = null; pickedMuscle = null; render(); };
-
-    $('#saveExerciseBtn').onclick = () => {
-      const plan = Storage.getPlan();
-      const data = {
-        exerciseDefId: def.id,
-        name: def.name,
-        muscle: def.muscle,
-        equipment: def.equipment,
-        type: def.type,
-        lowerBody: def.lowerBody,
-        standardLift: $('#exStandard', container).value || null,
-        defaultSetStyle: $('#exSetStyle', container).value || 'standard',
-        sets: Number($('#exSets', container).value) || 3,
-        repLow: Number($('#exRepLow', container).value) || 8,
-        repHigh: Number($('#exRepHigh', container).value) || 12,
-        currentWeight: Number($('#exWeight', container).value) || 45,
-        unit: settings.units
-      };
-      if (isEdit || isReplace) {
-        const arr = plan.days[state.planDay];
-        const idx = arr.findIndex(e => e.id === existing.id);
-        arr[idx] = { ...existing, ...data };
-      } else {
-        if (!plan.days[state.planDay]) plan.days[state.planDay] = [];
-        plan.days[state.planDay].push({ id: uid(), ...data });
-      }
-      Storage.savePlan(plan);
-      pushImmediate();
-      container.innerHTML = '';
-      renderPlanTab();
-      toast(isEdit ? 'Exercise updated.' : isReplace ? 'Replaced.' : `Exercise added — it repeats every ${state.planDay} until you change it.`);
-    };
-    $('#cancelExerciseBtn').onclick = () => { container.innerHTML = ''; };
-  }
-
-  render();
-}
-
-
 /* ---------------- LOG A DIFFERENT WORKOUT ---------------- */
 // Lets you describe a workout that wasn't the planned one in plain
 // language and have the AI turn it into a real logged session — for
@@ -1981,7 +1770,7 @@ function commitAdHocWorkout(parsedExercises, cardioActivities, settings) {
   parsedExercises.forEach(ex => {
     const lowerBody = ['Quads', 'Hamstrings', 'Glutes', 'Calves'].includes(ex.muscle);
     const def = Storage.findOrCreateLibraryExercise({ name: ex.name, muscle: ex.muscle, equipment: 'Other', type: 'compound', lowerBody });
-    const priorBest = bestOneRmEver({ exerciseDefId: def.id, name: def.name }, logs, plan).oneRm;
+    const priorBest = bestOneRmEver({ exerciseDefId: def.id, name: def.name }, logs).oneRm;
     const newTop = Progression.topSetOf({ sets: ex.sets });
     if (newTop.oneRm > priorBest && priorBest > 0) prCount++;
     entry.exercises.push({ exerciseId: uid(), exerciseDefId: def.id, name: def.name, muscle: def.muscle, sets: ex.sets });
@@ -2011,7 +1800,7 @@ function commitAdHocWorkout(parsedExercises, cardioActivities, settings) {
 /* ---------------- BACKGROUND SYNC ---------------- */
 let lastAutoSyncCheck = 0;
 function hasOpenTransientForm() {
-  return ['planBuilderForm', 'addExerciseForm', 'addBookForm', 'studyRecallArea', 'planReviewResults', 'presetQuestionResult'].some(id => {
+  return ['planBuilderForm', 'addBookForm', 'studyRecallArea', 'planReviewResults', 'presetQuestionResult'].some(id => {
     const el = document.getElementById(id);
     return el && el.innerHTML.trim() !== '';
   });
@@ -2227,13 +2016,13 @@ function renderRecoveryTab() {
 
 /* ---------------- PROGRESS TAB ---------------- */
 function countAllTimePRs(logs) {
-  const bestByExercise = {};
+  const bestByExercise = {}, ix = Exercises.index();
   let prCount = 0;
   const sorted = [...logs].sort((a, b) => new Date(a.date) - new Date(b.date));
   sorted.forEach(l => {
     (l.exercises || []).forEach(e => {
       const top = Progression.topSetOf(e);
-      const key = e.exerciseDefId || normalizedExerciseName(e.name);
+      const key = ix.idOf(e);
       const prior = bestByExercise[key] || 0;
       if (prior > 0 && top.oneRm > prior) prCount++;
       if (top.oneRm > prior) bestByExercise[key] = top.oneRm;
@@ -2244,11 +2033,7 @@ function countAllTimePRs(logs) {
 
 function hasAdvancedTier(plan, logs, settings) {
   return Standards.allLifts().some(lift => {
-    const taggedIds = Object.values(plan.days).flat().filter(e => e.standardLift === lift).map(e => e.id);
-    let best = 0;
-    logs.forEach(l => (l.exercises || []).forEach(e => {
-      if (taggedIds.includes(e.exerciseId)) (e.sets || []).forEach(s => { if (s.weight > best) best = s.weight; });
-    }));
+    const best = bestForLift(lift, plan, logs);
     const manual = settings.manualLifts?.[lift] || 0;
     const lifted = best || manual;
     if (!lifted) return false;
@@ -2297,13 +2082,7 @@ function renderStatsTab() {
 
   const cardsWrap = $('#tierCards');
   Standards.allLifts().forEach(lift => {
-    const taggedIds = Object.values(plan.days).flat().filter(e => e.standardLift === lift).map(e => e.id);
-    let best = 0;
-    logs.forEach(l => (l.exercises || []).forEach(e => {
-      if (taggedIds.includes(e.exerciseId)) {
-        (e.sets || []).forEach(s => { if (s.weight > best) best = s.weight; });
-      }
-    }));
+    const best = bestForLift(lift, plan, logs);
     const usingManual = best === 0;
     const lifted = usingManual ? (manual[lift] || 0) : best;
     const s = Storage.getSettings();
@@ -2391,13 +2170,18 @@ function renderSettingsTab() {
       <p class="helper-text">Deload weeks automatically lighten load and volume; peak weeks suggest a heavier, low-rep top set to re-test your working max.</p>
       </div>
     </details>
-    <details class="fold" data-fold="Barbell, plates and sounds"${state.openFolds['Barbell, plates and sounds'] ? ' open' : ''}>
-      <summary>Barbell, plates and sounds</summary>
+    <details class="fold" data-fold="Weights, plates and sounds"${state.openFolds['Weights, plates and sounds'] ? ' open' : ''}>
+      <summary>Weights, plates and sounds</summary>
       <div class="fold-body">
       <div class="row">
         <div><label>Bar weight (${s.units})</label><input id="setBar" type="number" value="${s.barWeight}"></div>
         <div><label>Plates you own (comma separated, ${s.units})</label><input id="setPlates" value="${s.availablePlates.join(', ')}"></div>
       </div>
+      <div class="row">
+        <div><label>Dumbbells go up by, ${s.units}</label><input id="setDumbbellStep" type="number" inputmode="decimal" min="0" step="any" value="${s.dumbbellStep || ''}" placeholder="${s.units === 'kg' ? 2 : 5}"></div>
+        <div><label>Machines go up by, ${s.units}</label><input id="setMachineStep" type="number" inputmode="decimal" min="0" step="any" value="${s.machineStep || ''}" placeholder="${s.units === 'kg' ? 2.5 : 5}"></div>
+      </div>
+      <p class="helper-text">Your targets only use weights you can load. If one machine is different, set its own jump in Plan, under Edit.</p>
       <div class="row">
         <div><label>Rest timer sound</label><select id="setRestSound"><option value="true" ${s.restTimerSound?'selected':''}>On</option><option value="false" ${!s.restTimerSound?'selected':''}>Off</option></select></div>
         <div><label>Sound effects (gifts, PRs)</label><select id="setSoundEffects"><option value="false" ${!s.soundEffects?'selected':''}>Off</option><option value="true" ${s.soundEffects?'selected':''}>On</option></select></div>
@@ -2524,6 +2308,8 @@ function renderSettingsTab() {
   };
   $('#setBar').onchange = e => save(s => s.barWeight = Number(e.target.value) || s.barWeight);
   $('#setPlates').onchange = e => save(s => s.availablePlates = e.target.value.split(',').map(v => Number(v.trim())).filter(Boolean).sort((a,b)=>b-a));
+  $('#setDumbbellStep').onchange = e => save(s => s.dumbbellStep = Number(e.target.value) > 0 ? Number(e.target.value) : null);
+  $('#setMachineStep').onchange = e => save(s => s.machineStep = Number(e.target.value) > 0 ? Number(e.target.value) : null);
   $('#setRestSound').onchange = e => save(s => s.restTimerSound = e.target.value === 'true');
   $('#setSoundEffects').onchange = e => save(s => s.soundEffects = e.target.value === 'true');
   $('#setDeload').onchange = e => { const c = Storage.getCycle(); c.deloadEvery = Math.max(2, Number(e.target.value) || 5); Storage.saveCycle(c); renderPageTitle(); toast('Saved.'); };
@@ -2684,24 +2470,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   migrateThemeSettings();
   applyTheme();
   if (Storage.hasAnyProfile()) {
-    migrateExercisesToLibrary();
+    if (Exercises.tidyPlan()) { pushImmediate(); if (hadProfile && !isLoggingWorkout()) renderActiveTab(); }
     if (!hadProfile) switchTab('today');
     askForBodyIfMissing();
   }
 });
-
-// One-time, per-profile: links any plan exercise created before the
-// exercise library existed into it, so progression/PR pooling is backed
-// by a stable defId for everyone, not just exercises added going forward.
-function migrateExercisesToLibrary() {
-  const plan = Storage.getPlan();
-  let changed = false;
-  Object.keys(plan.days).forEach(day => {
-    plan.days[day] = (plan.days[day] || []).map(ex => {
-      if (ex.exerciseDefId) return ex;
-      changed = true;
-      return linkExerciseToLibrary(ex);
-    });
-  });
-  if (changed) { Storage.savePlan(plan); pushImmediate(); }
-}

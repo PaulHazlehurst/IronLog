@@ -468,7 +468,16 @@ body:has(.sheet-overlay) .toast, .logger-open .toast { bottom: auto; top: calc(6
 
 .logger-body { flex: 1; overflow-y: auto; padding: 8px var(--page) 28px; }
 .logger-body h2 { font-size: 28px; font-stretch: 108%; }
-.logger-last { color: var(--text-dim); margin-top: 5px; }
+
+/* Last time, today, and what today earns you. */
+.overload { margin-top: 14px; padding-left: 14px; border-left: 3px solid var(--border); }
+.overload > div { display: grid; gap: 1px; }
+.overload > div + div { margin-top: 10px; }
+.overload span { color: var(--text-dim); font-size: 14px; }
+.overload strong { font-size: 17px; font-weight: 600; color: var(--text-dim); overflow-wrap: anywhere; }
+.overload .now strong { font-size: 22px; font-weight: 700; color: var(--text); }
+.overload p { margin-top: 8px; font-size: 15px; }
+.up-next .overload { margin-top: 20px; }
 .logger-body .barbell { margin-top: 12px; max-height: 124px; }
 .logger-body .bar-caption { margin-top: 4px; }
 
@@ -539,7 +548,22 @@ body:has(.sheet-overlay) .toast, .logger-open .toast { bottom: auto; top: calc(6
 .day-tabs i { width: 6px; height: 6px; border-radius: 50%; }
 .day-tabs i.planned { background: currentColor; }
 .day-tabs button.active { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
-#addExerciseForm:not(:empty) { margin-top: 16px; scroll-margin-top: 16px; }
+.same-card { margin-top: 24px; padding: 18px; border-radius: var(--radius); background: var(--surface); }
+.same-card p { margin-top: 6px; color: var(--text-dim); }
+@media (max-width: 400px) { .same-card .btn { padding-left: 8px; padding-right: 8px; font-size: 15px; } }
+.same-card p strong { color: var(--text); font-weight: 600; }
+
+.pick-muscles { display: flex; gap: 6px; margin: 12px -20px 0; padding: 0 20px; overflow-x: auto; scrollbar-width: none; }
+.pick-muscles::-webkit-scrollbar { display: none; }
+.pick-muscles .builder-chip { flex: 0 0 auto; }
+#exResults { min-height: 50vh; }
+#exResults .sheet-sub, #didYouMean .sheet-sub { margin-top: 20px; font-size: 16px; color: var(--text-dim); }
+#exResults .btn { margin-top: 18px; }
+.picked-up { margin-top: 14px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.picked-up strong { display: block; font-weight: 600; font-size: 14px; color: var(--text-dim); }
+.row.trio > * { flex: 1 1 0; }
+.sheet-fold { margin-top: 16px; }
+.sheet-fold .fold-body input, .sheet-fold .fold-body select { background-color: var(--surface-2); }
 
 /* ============================================================
    PROGRESS, STRENGTH, RECOVERY
