@@ -3,7 +3,7 @@
    ============================================================ */
 
 let state = {
-  activeTab: 'home',
+  activeTab: 'today',
   planDay: weekdayName(isoDate()),
   progressExerciseId: null,
   restTimers: {},
@@ -13,7 +13,8 @@ let state = {
   wellnessSection: 'water',
   libraryViewing: null,
   editingSpecialDate: false,
-  feedVisibleCount: 15
+  feedVisibleCount: 15,
+  openFolds: {}
 };
 
 const FEED_PAGE_SIZE = 15;
@@ -66,7 +67,7 @@ function avatarFor(name) {
 
 function fmtWeight(w, unit) { return `${w}${unit}`; }
 
-const MODE_BG_COLORS = { dark: '#101114', light: '#F4F5F7', night: '#000000' };
+const MODE_BG_COLORS = { dark: '#1D2023', light: '#EEF0F1', night: '#000000' };
 
 function applyTheme() {
   const s = Storage.getSettings();
@@ -81,7 +82,7 @@ function applyTheme() {
 
 function renderProfileButton() {
   const { name } = Profiles.getActive();
-  $('#profileNameLabel').textContent = name || 'Set up';
+  $('#profileBtn').setAttribute('aria-label', name ? `${name}: profile and settings` : 'Set up a profile');
   $('#profileAvatar').textContent = name ? avatarFor(name) : '+';
 }
 
@@ -95,26 +96,21 @@ function renderProfilePanel() {
   const panel = $('#profilePanel');
   const names = Profiles.list();
   const activeName = Profiles.activeName();
-  const settings = Storage.getSettings();
   panel.innerHTML = `
-    ${names.length === 0 ? '<p class="helper-text" style="margin-top:0;">Welcome! Create a profile to get started — everyone sharing this app gets their own plan, logs, and theme.</p>' : ''}
-    <h3>Profiles</h3>
+    ${names.length === 0 ? '<h2>Welcome to Iron Log</h2><p>Add your name to start. Everyone who shares this app gets their own plan and history.</p>' : ''}
+    ${names.length ? '<h3>Profiles</h3>' : ''}
     <div class="profile-list" id="profileListWrap"></div>
     <div class="row" style="margin-bottom:10px;">
-      <input id="newProfileName" placeholder="New profile name">
-      <button class="btn btn-sm btn-primary" id="createProfileBtn">Create</button>
+      <input id="newProfileName" placeholder="${names.length ? 'Add a person' : 'Your name'}" aria-label="Profile name">
+      <button class="btn btn-sm btn-primary" id="createProfileBtn">${names.length ? 'Add' : 'Get started'}</button>
     </div>
     ${names.length > 1 ? `
-    <h3>Push my plan to…</h3>
+    <h3>Copy my plan to</h3>
     <div class="row" style="margin-bottom:10px;">
       <select id="pushTargetSelect">${names.filter(n => n !== activeName).map(n => `<option>${n}</option>`).join('')}</select>
-      <button class="btn btn-sm" id="pushPlanBtn">Push</button>
+      <button class="btn btn-sm" id="pushPlanBtn">Copy plan</button>
     </div>` : ''}
-    ${names.length > 0 ? `<h3>Style <span class="exercise-meta">(accent color — pick a mode in Settings first)</span></h3><div class="theme-swatches" id="themeSwatches"></div>` : ''}
-    ${names.length > 0 ? `<h3 style="margin-top:12px;">Font</h3><div class="builder-chip-group" id="fontSwatches"></div>` : ''}
-    ${names.length > 0 ? `<h3 style="margin-top:12px;">Background effect</h3><div class="builder-chip-group" id="ambientSwatches"></div>` : ''}
-    ${names.length > 0 ? `<h3 style="margin-top:12px;">Your color (used on Home posts)</h3><div class="theme-swatches" id="tagColorSwatches"></div>` : ''}
-    ${names.length > 0 ? `<h3 style="margin-top:12px;">Your avatar</h3><div class="builder-chip-group" id="avatarSwatches"></div>` : ''}
+    ${names.length > 0 ? `<button class="btn panel-settings" id="openSettingsBtn">${icon('settings')} Settings</button>` : ''}
   `;
   const listWrap = $('#profileListWrap');
   names.forEach(n => {
@@ -139,7 +135,7 @@ function renderProfilePanel() {
     if (n === activeName) {
       const rename = document.createElement('button');
       rename.className = 'btn btn-sm';
-      rename.textContent = '✏️';
+      rename.textContent = 'Rename';
       rename.title = `Rename ${n}`;
       rename.style.flex = '0 0 auto';
       rename.onclick = () => {
@@ -154,7 +150,7 @@ function renderProfilePanel() {
     if (names.length > 1) {
       const del = document.createElement('button');
       del.className = 'btn btn-sm btn-danger';
-      del.textContent = '×';
+      del.textContent = 'Delete';
       del.title = `Delete ${n}`;
       del.style.flex = '0 0 auto';
       del.onclick = () => {
@@ -193,26 +189,33 @@ function renderProfilePanel() {
   const pushBtn = $('#pushPlanBtn');
   if (pushBtn) pushBtn.onclick = async () => {
     const target = $('#pushTargetSelect').value;
-    if (!confirm(`Push your current plan to ${target}? This replaces their existing plan.`)) return;
-    pushBtn.disabled = true; pushBtn.textContent = 'Pushing…';
+    if (!confirm(`Copy your current plan to ${target}? This replaces their existing plan.`)) return;
+    pushBtn.disabled = true; pushBtn.textContent = 'Copying…';
     const ok = await Profiles.pushPlanTo(target);
-    pushBtn.disabled = false; pushBtn.textContent = 'Push';
-    toast(ok ? `Pushed your plan to ${target}.` : 'Push failed.');
+    pushBtn.disabled = false; pushBtn.textContent = 'Copy plan';
+    toast(ok ? `Copied your plan to ${target}.` : 'Could not copy the plan.');
   };
+  const settingsBtn = $('#openSettingsBtn');
+  if (settingsBtn) settingsBtn.onclick = () => { panel.style.display = 'none'; switchTab('settings'); };
+}
+
+// Accent, font, avatar and background pickers, shown in Settings.
+function renderLookPickers(rerender) {
+  const settings = Storage.getSettings();
   const swatchWrap = $('#themeSwatches');
   if (swatchWrap) {
-    const swatchColors = { iron: '#4C8DFF', pink: '#F0559C', sunset: '#FF6B4A', neon: '#B14CFF', forest: '#5EBF63', holiday: '#E0483F', winter: '#6FC3E8', sabrina: '#C81F3C', taylor: '#C9A227' };
+    const swatchColors = { iron: 'var(--text)', pink: '#F0559C', sunset: '#FF6B4A', neon: '#B14CFF', forest: '#5EBF63', holiday: '#E0483F', winter: '#6FC3E8', sabrina: '#C81F3C', taylor: '#C9A227' };
     STYLES.forEach(t => {
       const sw = document.createElement('div');
       sw.className = 'theme-swatch' + (settings.style === t ? ' active' : '');
       sw.style.background = swatchColors[t];
-      sw.title = t.charAt(0).toUpperCase() + t.slice(1);
+      sw.title = t === 'iron' ? 'Iron (default)' : t.charAt(0).toUpperCase() + t.slice(1);
       sw.onclick = () => {
         const tried = [...new Set([...(settings.stylesTried || []), t])];
         Storage.saveSettings({ style: t, stylesTried: tried });
         applyTheme();
         pushImmediate();
-        renderProfilePanel();
+        rerender();
       };
       swatchWrap.appendChild(sw);
     });
@@ -220,14 +223,14 @@ function renderProfilePanel() {
   const fontWrap = $('#fontSwatches');
   if (fontWrap) {
     const fontLabels = { modern: 'Modern', playful: 'Playful', classic: 'Classic', handwritten: 'Handwritten' };
-    const fontFamilies = { modern: "'Space Grotesk', sans-serif", playful: "'Baloo 2', sans-serif", classic: "'Fraunces', serif", handwritten: "'Caveat', cursive" };
+    const fontFamilies = { modern: "'Archivo', sans-serif", playful: "'Baloo 2', sans-serif", classic: "'Fraunces', serif", handwritten: "'Caveat', cursive" };
     FONT_STYLES.forEach(f => {
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'builder-chip' + (settings.fontStyle === f ? ' selected' : '');
       chip.style.fontFamily = fontFamilies[f];
       chip.textContent = `Aa ${fontLabels[f]}`;
-      chip.onclick = () => { Storage.saveSettings({ fontStyle: f }); applyTheme(); renderProfilePanel(); };
+      chip.onclick = () => { Storage.saveSettings({ fontStyle: f }); applyTheme(); rerender(); };
       fontWrap.appendChild(chip);
     });
   }
@@ -237,7 +240,7 @@ function renderProfilePanel() {
       const sw = document.createElement('div');
       sw.className = 'theme-swatch' + (settings.tagColor === c ? ' active' : '');
       sw.style.background = c;
-      sw.onclick = () => { Storage.saveSettings({ tagColor: c }); renderProfilePanel(); };
+      sw.onclick = () => { Storage.saveSettings({ tagColor: c }); rerender(); };
       tagWrap.appendChild(sw);
     });
   }
@@ -249,7 +252,7 @@ function renderProfilePanel() {
       chip.type = 'button';
       chip.className = 'builder-chip' + ((settings.ambientEffect || 'none') === o.key ? ' selected' : '');
       chip.textContent = o.label;
-      chip.onclick = () => { Storage.saveSettings({ ambientEffect: o.key }); applyTheme(); renderProfilePanel(); };
+      chip.onclick = () => { Storage.saveSettings({ ambientEffect: o.key }); applyTheme(); rerender(); };
       ambientWrap.appendChild(chip);
     });
   }
@@ -262,7 +265,7 @@ function renderProfilePanel() {
       chip.className = 'builder-chip' + (settings.avatarEmoji === e ? ' selected' : '');
       chip.textContent = e;
       chip.style.fontSize = '16px';
-      chip.onclick = () => { Storage.saveSettings({ avatarEmoji: e }); renderProfileButton(); renderProfilePanel(); };
+      chip.onclick = () => { Storage.saveSettings({ avatarEmoji: e }); renderProfileButton(); rerender(); };
       avatarWrap.appendChild(chip);
     });
   }
@@ -326,10 +329,47 @@ function bestOneRmEver(ex, logs, plan) {
 }
 
 /* ---------------- TAB SWITCHING ---------------- */
+// Four places in the bar; the screens inside each one share a sub-tab row.
+// Settings lives behind the profile button, so it belongs to no group.
+const NAV_GROUPS = {
+  today: { label: 'Today', tabs: { today: 'Today' } },
+  plan: { label: 'Plan', tabs: { plan: 'Plan' } },
+  progress: { label: 'Progress', tabs: { progress: 'Trends', stats: 'Strength', recovery: 'Recovery' } },
+  together: { label: 'Together', tabs: { home: 'Feed', shop: 'Rewards', wellness: 'Habits' } }
+};
+const lastTabInGroup = {};
+
+function groupOf(tab) { return Object.keys(NAV_GROUPS).find(g => tab in NAV_GROUPS[g].tabs) || null; }
+
+function renderNav() {
+  const active = groupOf(state.activeTab);
+  if (active) lastTabInGroup[active] = state.activeTab;
+  $('#tabNav').innerHTML = `<div class="wordmark">Iron Log</div>` + Object.entries(NAV_GROUPS).map(([key, g]) => `
+    <button class="tab-btn${key === active ? ' active' : ''}" data-group="${key}" ${key === active ? 'aria-current="page"' : ''}>
+      ${icon(key)}<span>${g.label}</span>${key === 'together' && active !== key && hasUnseenPosts() ? '<i class="nav-dot" title="New activity"></i>' : ''}
+    </button>`).join('');
+  $all('#tabNav .tab-btn').forEach(b => b.onclick = () => {
+    const g = b.dataset.group;
+    switchTab(g === active ? Object.keys(NAV_GROUPS[g].tabs)[0] : lastTabInGroup[g] || Object.keys(NAV_GROUPS[g].tabs)[0]);
+  });
+
+  const tabs = active ? Object.entries(NAV_GROUPS[active].tabs) : [];
+  $('#subNav').innerHTML = tabs.length > 1
+    ? `<div class="segmented">${tabs.map(([t, label]) => `<button class="${t === state.activeTab ? 'active' : ''}" data-tab="${t}">${label}</button>`).join('')}</div>` : '';
+  $all('#subNav button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+}
+
+function hasUnseenPosts() {
+  if (!Storage.hasAnyProfile()) return false;
+  const { name } = Profiles.getActive();
+  const seen = Storage.getLastSeenPostsAt(name);
+  return Storage.getPosts().some(p => p.authorProfile !== name && (!seen || new Date(p.createdAt) > new Date(seen)));
+}
+
 function switchTab(tab) {
   state.activeTab = tab;
-  $all('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   $all('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `panel-${tab}`));
+  window.scrollTo(0, 0);
   renderActiveTab();
 }
 
@@ -343,27 +383,21 @@ function renderActiveTab() {
   if (state.activeTab === 'progress') renderProgressTab();
   if (state.activeTab === 'stats') renderStatsTab();
   if (state.activeTab === 'settings') renderSettingsTab();
-  renderWeekDial();
+  renderNav();
+  renderPageTitle();
 }
 
-/* ---------------- WEEK DIAL (header) ---------------- */
-function renderWeekDial() {
+/* ---------------- PAGE TITLE (header) ---------------- */
+function renderPageTitle() {
+  const group = groupOf(state.activeTab);
+  const title = $('#pageTitle'), sub = $('#pageSub');
+  title.textContent = group === 'today' ? weekdayName(isoDate()) : group ? NAV_GROUPS[group].label : 'Settings';
+  if (group !== 'today') { sub.textContent = ''; return; }
   const cycle = Storage.getCycle();
   const wk = Progression.weekNumberFor(cycle, isoDate());
   const type = Progression.weekType(cycle, wk);
-  const posInCycle = ((wk - 1) % cycle.deloadEvery) + 1;
-  const pct = Math.round((posInCycle / cycle.deloadEvery) * 100);
-  const color = type === 'deload' ? 'var(--amber)' : (type === 'peak' ? 'var(--blue)' : 'var(--accent)');
-  const r = 16, c = 2 * Math.PI * r;
-  const offset = c - (pct / 100) * c;
-  $('#weekDialRing').innerHTML = `
-    <svg viewBox="0 0 40 40" class="ring">
-      <circle cx="20" cy="20" r="${r}" fill="none" stroke="var(--border)" stroke-width="4"/>
-      <circle cx="20" cy="20" r="${r}" fill="none" stroke="${color}" stroke-width="4"
-        stroke-dasharray="${c}" stroke-dashoffset="${offset}" stroke-linecap="round"
-        transform="rotate(-90 20 20)"/>
-    </svg>`;
-  $('#weekDialLabel').innerHTML = `Week ${wk}<strong>${type === 'deload' ? 'Deload' : type === 'peak' ? 'Peak / test' : 'Training'}</strong>`;
+  const kind = { train: '', deload: ', deload week', peak: ', test week' }[type];
+  sub.textContent = `${new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, training week ${wk}${kind}`;
 }
 
 /* ---------------- PLAN TAB ---------------- */
@@ -469,7 +503,7 @@ function renderCompetitionChipsHTML(activeName) {
     <div class="stat-chip stat-chip-wide">
       <div class="stat-chip-lbl">This month</div>
       <div class="stat-chip-competition">
-        ${rows.map(r => `<span><span class="stat-chip-dot" style="background:${r.color};"></span>${r.name === activeName ? 'You' : escapeHtml(r.name)} ${r.sessionsThisMonth}${r.sessionsThisMonth === maxSessions && maxSessions > 0 ? ' 🏆' : ''}</span>`).join(' · ')}
+        ${rows.map(r => `<span><span class="stat-chip-dot" style="background:${r.color};"></span>${r.name === activeName ? 'You' : escapeHtml(r.name)} ${r.sessionsThisMonth}${r.sessionsThisMonth === maxSessions && maxSessions > 0 ? ' ★' : ''}</span>`).join('')}
       </div>
     </div>`;
 }
@@ -735,25 +769,24 @@ function renderShopTab() {
   const otherNames = Object.keys(getAllProfilesRaw()).filter(n => n !== activeName);
 
   panel.innerHTML = `
-    <div class="card" style="text-align:center;">
-      <span class="coin-badge" style="width:44px;height:44px;"></span>
-      <div class="token-teaser-num" style="font-size:32px;margin-top:6px;">${tokens}</div>
+    <div class="token-hero">
+      <div class="big-weight">${tokens}<small>tokens</small></div>
       <div class="helper-text">+${settings.tokensPerWorkout} per workout, +${settings.tokensPerPR} per PR</div>
-      ${otherNames.length > 0 ? `<button class="btn btn-sm" id="openSendTokensBtn" style="margin-top:8px;">\ud83d\udcb8 Send tokens</button>` : ''}
+      ${otherNames.length > 0 ? `<button class="btn btn-sm" id="openSendTokensBtn" style="margin-top:8px;">Send tokens</button>` : ''}
       <div id="sendTokensForm"></div>
     </div>
+    <div class="card">
+      <h3>Shop</h3>
+      <div id="shopSection"></div>
+    </div>
     <div class="card" style="text-align:center;">
-      <h3>\ud83c\udccf Blackjack</h3>
+      <h3>Blackjack</h3>
       <p class="helper-text">Win returns your wager plus a matching profit; a natural blackjack pays 3:2. Play as much as you want.</p>
       <div class="row" style="justify-content:center;margin-top:10px;max-width:260px;margin-left:auto;margin-right:auto;">
         <input id="wagerInput" type="number" min="1" max="${Math.max(1, tokens)}" value="${Math.min(10, Math.max(1, tokens))}" ${tokens < 1 || blackjack.status !== 'idle' ? 'disabled' : ''}>
         <button class="btn btn-primary btn-sm" id="dealBtn" ${tokens < 1 || blackjack.status !== 'idle' ? 'disabled' : ''} style="${blackjack.status !== 'idle' ? 'display:none;' : ''}">Deal</button>
       </div>
       <div id="blackjackArea" style="display:none;margin-top:14px;"></div>
-    </div>
-    <div class="card">
-      <h3>\ud83d\udecd\ufe0f Shop</h3>
-      <div id="shopSection"></div>
     </div>
   `;
 
@@ -983,7 +1016,7 @@ function renderShopItemForm(container, activeName, existing) {
   $('#cancelNewItemBtn', formEl).onclick = () => { formEl.innerHTML = ''; };
 }
 
-const WELLNESS_SECTIONS = { water: '💧 Water', library: '📚 Library', study: '📖 Study', cardio: '🏃 Cardio' };
+const WELLNESS_SECTIONS = { water: 'Water', library: 'Reading', study: 'Study', cardio: 'Cardio' };
 
 function renderWellnessTab() {
   const panel = $('#panel-wellness');
@@ -1011,7 +1044,7 @@ function renderWaterSection(area, activeName) {
   const done = Storage.hasRedeemedWaterToday();
   area.innerHTML = `
     <div class="card" style="text-align:center;">
-      <h3>💧 Water intake</h3>
+      <h3>Water</h3>
       <p class="helper-text">Women: 11.5 cups · Men: 15.5 cups</p>
       ${done
         ? `<p class="helper-text" style="color:var(--success);margin-top:10px;">✓ Already redeemed today — nice.</p>`
@@ -1138,7 +1171,7 @@ function renderStudySection(area, activeName) {
   const log = Storage.getStudyLog();
   area.innerHTML = `
     <div class="card">
-      <h3>📖 Log a study session</h3>
+      <h3>Log a study session</h3>
       <input id="studySubject" placeholder="What did you study?" style="margin-bottom:8px;">
       <input id="studyMinutes" type="number" min="1" placeholder="Minutes">
       <p class="helper-text">5 tokens per 10 minutes, plus up to 50 bonus tokens if AI evaluates your recall.</p>
@@ -1228,7 +1261,7 @@ function renderCardioSection(area, activeName) {
   const CARDIO_TYPES = ['Walking', 'Running', 'Swimming', 'Cycling', 'Rowing', 'Other'];
   area.innerHTML = `
     <div class="card">
-      <h3>🏃 Log cardio</h3>
+      <h3>Log cardio</h3>
       <div class="builder-chip-group" id="cardioTypeChips"></div>
       <input id="cardioMinutes" type="number" min="1" placeholder="Minutes" style="margin-top:10px;">
       <p class="helper-text">1 token per 2 minutes.</p>
@@ -1336,24 +1369,14 @@ function computeGardenStage() {
 function renderGardenCardHTML() {
   const { stage, next, progress } = computeGardenStage();
   return `
-    <div class="card garden-card">
-      <div class="garden-emoji">${stage.emoji}</div>
-      <div class="garden-label">${stage.label}</div>
-      ${next
-        ? `<div class="muscle-bar-track garden-progress"><div class="muscle-bar-fill" style="width:${progress}%;background:var(--success);"></div></div>
-           <div class="helper-text">Growing toward ${next.emoji} ${next.label}</div>`
-        : `<div class="helper-text">Fully bloomed 🎉 — still growing every time you show up for each other.</div>`}
-      <p class="helper-text" style="margin-top:6px;">Grows from workouts, posts, gifts, and reasons why — from both of you.</p>
+    <div class="garden-card">
+      <span class="garden-emoji">${stage.emoji}</span>
+      <div>
+        <div class="garden-label">Your garden: ${stage.label.toLowerCase()}</div>
+        ${next ? `<div class="muscle-bar-track"><div class="muscle-bar-fill" style="width:${progress}%;background:var(--success);"></div></div>` : ''}
+        <div class="helper-text">Grows with every workout, post and gift.</div>
+      </div>
     </div>`;
-}
-
-function greetingFor(name) {
-  const h = new Date().getHours();
-  if (h < 5) return `Still up, ${name}? 🌙`;
-  if (h < 12) return `Good morning, ${name} ☀️`;
-  if (h < 17) return `Good afternoon, ${name} 🌤️`;
-  if (h < 21) return `Good evening, ${name} 🌆`;
-  return `Winding down, ${name}? 🌙`;
 }
 
 function renderHomeTab() {
@@ -1368,55 +1391,53 @@ function renderHomeTab() {
   const unseenGift = posts.find(p => p.giftType && p.authorProfile !== activeName && (!lastSeen || new Date(p.createdAt) > new Date(lastSeen)));
 
   const QUICK_ACTIONS = [
-    { key: 'photo', emoji: '📷', label: 'Photo', gradient: 'linear-gradient(135deg,#4C8DFF,#2FD4C0)' },
-    { key: 'rose', emoji: '🌹', label: 'Rose', gradient: 'linear-gradient(135deg,#FF6B6B,#C81F3C)' },
-    { key: 'flowers', emoji: '💐', label: 'Flowers', gradient: 'linear-gradient(135deg,#FF9A8B,#FF6A88)' },
-    { key: 'kiss', emoji: '💋', label: 'Kiss', gradient: 'linear-gradient(135deg,#F857A6,#FF5858)' },
-    { key: 'hug', emoji: '🤗', label: 'Hug', gradient: 'linear-gradient(135deg,#FFB88C,#DE6262)' },
-    { key: 'heart', emoji: '❤️', label: 'Love', gradient: 'linear-gradient(135deg,#FF758C,#FF7EB3)' },
-    { key: 'hype', emoji: '🔥', label: 'Hype', gradient: 'linear-gradient(135deg,#FFA751,#FF6B6B)' },
-    { key: 'appreciation', emoji: '💌', label: 'Thanks', gradient: 'linear-gradient(135deg,#F7B733,#FC4A1A)' }
+    { key: 'photo', emoji: '📷', label: 'Photo' },
+    { key: 'rose', emoji: '🌹', label: 'Rose' },
+    { key: 'flowers', emoji: '💐', label: 'Flowers' },
+    { key: 'kiss', emoji: '💋', label: 'Kiss' },
+    { key: 'hug', emoji: '🤗', label: 'Hug' },
+    { key: 'heart', emoji: '❤️', label: 'Love' },
+    { key: 'hype', emoji: '🔥', label: 'Hype' },
+    { key: 'appreciation', emoji: '💌', label: 'Thanks' }
   ];
 
   panel.innerHTML = `
-    <div class="home-greeting">${greetingFor(activeName)}</div>
     <div class="ig-stats-strip">
       ${renderDaysTogetherChipHTML(settings.specialDate)}
       ${jointStreak > 0 ? `<div class="stat-chip"><div class="stat-chip-num">${jointStreak}</div><div class="stat-chip-lbl">week streak</div></div>` : ''}
-      <button class="stat-chip" id="tokenChip"><div class="stat-chip-num"><span class="coin-badge" style="width:15px;height:15px;"></span> ${tokens}</div><div class="stat-chip-lbl">tokens</div></button>
+      <button class="stat-chip" id="tokenChip"><div class="stat-chip-num">${tokens}</div><div class="stat-chip-lbl">tokens</div></button>
       ${renderCompetitionChipsHTML(activeName)}
     </div>
     <div id="specialDateEditArea"></div>
-    ${renderGardenCardHTML()}
+    <div class="ig-composer">
+      <span class="post-avatar ig-composer-avatar" style="background:${settings.tagColor || 'var(--accent)'};">${avatarFor(activeName)}</span>
+      <div class="ig-composer-input-wrap">
+        <textarea id="postComposer" rows="1" placeholder="Say something"></textarea>
+        <div id="photoPreviewWrap"></div>
+      </div>
+      <button class="ig-send-btn" id="postBtn" aria-label="Post">${icon('send')}</button>
+    </div>
+    <input type="file" id="photoInput" accept="image/*" style="display:none;">
 
     <div class="ig-qa-row">
       ${QUICK_ACTIONS.map(qa => `
         <button class="qa-item" data-qa="${qa.key}">
-          <span class="qa-circle" style="background:${qa.gradient};">${qa.emoji}</span>
+          <span class="qa-circle">${qa.emoji}</span>
           <span class="qa-label">${qa.label}</span>
         </button>
       `).join('')}
     </div>
 
-    <div class="ig-composer">
-      <span class="post-avatar ig-composer-avatar" style="background:${settings.tagColor || 'var(--accent)'};">${avatarFor(activeName)}</span>
-      <div class="ig-composer-input-wrap">
-        <textarea id="postComposer" rows="1" placeholder="Share something with your household…"></textarea>
-        <div id="photoPreviewWrap"></div>
-      </div>
-      <button class="ig-send-btn" id="postBtn" aria-label="Post">➤</button>
-    </div>
-    <input type="file" id="photoInput" accept="image/*" style="display:none;">
+    ${renderGardenCardHTML()}
 
     <div class="home-shortcuts-row">
-      <button class="home-shortcut-btn" id="openReasonsBtn"><span class="home-shortcut-icon">💕</span>Reasons why</button>
-      <button class="home-shortcut-btn" id="openSurpriseBtn"><span class="home-shortcut-icon">🎲</span>Surprise us</button>
-      ${posts.some(p => p.photoDataUrl) ? `<button class="home-shortcut-btn" id="openPhotosBtn"><span class="home-shortcut-icon">📸</span>Photos</button>` : ''}
+      <button class="home-shortcut-btn" id="openReasonsBtn">Reasons why</button>
+      <button class="home-shortcut-btn" id="openSurpriseBtn">Surprise us</button>
+      ${posts.some(p => p.photoDataUrl) ? `<button class="home-shortcut-btn" id="openPhotosBtn">Photos</button>` : ''}
     </div>
 
-    ${notifPermissionButtonHTML() ? `<div class="card">${notifPermissionButtonHTML()}</div>` : ''}
-
     <div id="postsFeed" class="ig-feed"></div>
+    ${notifPermissionButtonHTML() ? `<div class="notif-note">${notifPermissionButtonHTML()}</div>` : ''}
   `;
 
   const dateChip = $('#setDateChip');
@@ -1443,7 +1464,7 @@ function renderHomeTab() {
   $('#tokenChip').onclick = () => switchTab('shop');
 
   $('#openSurpriseBtn').onclick = () => {
-    openSheetModal('🎲 Surprise us', (body) => {
+    openSheetModal('Surprise us', (body) => {
       body.innerHTML = `
         <p class="helper-text">A random idea for the two of you, whenever you're out of ideas.</p>
         <button class="btn btn-primary btn-sm" id="surpriseBtn">Surprise us</button>
@@ -1460,7 +1481,7 @@ function renderHomeTab() {
 
   const openPhotosBtn = $('#openPhotosBtn');
   if (openPhotosBtn) openPhotosBtn.onclick = () => {
-    openSheetModal('📸 Our photos', (body) => {
+    openSheetModal('Our photos', (body) => {
       body.innerHTML = `<div class="photo-gallery photo-gallery-modal" id="modalPhotoGallery"></div>`;
       const galleryEl = body.querySelector('#modalPhotoGallery');
       posts.filter(p => p.photoDataUrl).forEach(p => {
@@ -1474,7 +1495,7 @@ function renderHomeTab() {
   };
 
   $('#openReasonsBtn').onclick = () => {
-    openSheetModal('💕 Reasons why', (body) => {
+    openSheetModal('Reasons why', (body) => {
       body.innerHTML = `
         <p class="helper-text">A running, permanent list — unlike the feed, nothing here ever scrolls away.</p>
         <div class="row">
@@ -1812,43 +1833,40 @@ function checkForNewActivity() {
 function renderPlanTab() {
   const plan = Storage.getPlan();
   const panel = $('#panel-plan');
+  const dayExercises = plan.days[state.planDay] || [];
+  const daySets = dayExercises.reduce((a, e) => a + Number(e.sets || 0), 0);
   panel.innerHTML = `
-    <div class="card">
-      <div class="row" style="justify-content:space-between;">
-        <h3>Build a plan with AI</h3>
-        <button class="btn btn-sm" id="openBuilderBtn">Build my plan</button>
-      </div>
-      <p class="helper-text">Answer a few questions and get a full weekly plan generated for you — you'll see a preview before anything replaces your current plan.</p>
-      <div id="planBuilderForm"></div>
+    <div class="day-tabs" id="planDayTabs"></div>
+    <div class="section-head"><h2>${state.planDay}</h2><span>${dayExercises.length ? `${dayExercises.length} exercise${dayExercises.length === 1 ? '' : 's'}, ${daySets} sets` : 'Rest day'}</span></div>
+    <div class="ex-list" id="planExerciseList"></div>
+    <div class="btn-pair">
+      <button class="btn btn-primary" id="addExerciseBtn">Add exercise</button>
+      <button class="btn" id="copyDayBtn">Copy a day</button>
     </div>
+    <div id="addExerciseForm"></div>
+    <div class="section-head"><h3>Plan tools</h3></div>
     <div class="card">
-      <div class="row" style="justify-content:space-between;">
-        <h3>Plan review</h3>
-        <button class="btn btn-primary btn-sm" id="reviewPlanBtn">Review my week</button>
-      </div>
-      <p class="helper-text">Checks your whole week for volume outside typical ranges, back-to-back scheduling conflicts, missing muscle groups, rep-range variety, and repeated exercises.</p>
+      <h3>Review my week</h3>
+      <p class="helper-text">Checks volume, recovery gaps, missing muscles and repeated exercises.</p>
+      <div class="btn-pair"><button class="btn" id="reviewPlanBtn">Review</button></div>
       <div id="planReviewResults"></div>
-      <div class="row" style="margin-top:12px;">
-        <select id="presetQuestionSelect">
-          <option value="">Or ask a specific question…</option>
+      <div class="inline-form">
+        <select id="presetQuestionSelect" aria-label="Ask about your plan">
+          <option value="">Ask a question</option>
           <option value="recovery">How does my recovery time look?</option>
           <option value="split">How does my split look?</option>
           <option value="alignment">Are all my exercises aligned?</option>
         </select>
-        <button class="btn btn-sm" id="askPresetBtn" style="flex:0 0 auto;">Ask</button>
+        <button class="btn" id="askPresetBtn">Ask</button>
       </div>
       <div id="presetQuestionResult"></div>
     </div>
-    <div class="day-tabs" id="planDayTabs"></div>
     <div class="card">
-      <div class="row" style="justify-content:space-between;">
-        <h3>${state.planDay}'s exercises</h3>
-        <button class="btn btn-sm" id="copyDayBtn">Copy from another day</button>
-      </div>
-      <div id="planExerciseList"></div>
-      <button class="btn btn-primary btn-sm" id="addExerciseBtn" style="margin-top:10px;">+ Add exercise</button>
+      <h3>Build a plan with AI</h3>
+      <p class="helper-text">Answer a few questions and preview a full week before it replaces anything.</p>
+      <div class="btn-pair"><button class="btn" id="openBuilderBtn">Build a plan</button></div>
+      <div id="planBuilderForm"></div>
     </div>
-    <div id="addExerciseForm"></div>
   `;
   $('#openBuilderBtn').onclick = () => renderPlanBuilderForm();
   $('#reviewPlanBtn').onclick = () => runPlanReview(plan);
@@ -1859,71 +1877,58 @@ function renderPlanTab() {
   const dayTabs = $('#planDayTabs');
   DAYS.forEach(d => {
     const b = document.createElement('button');
-    b.textContent = d.slice(0, 3);
+    const planned = (plan.days[d] || []).length > 0;
+    b.innerHTML = `${d.slice(0, 3)}<i class="${planned ? 'planned' : ''}"></i>`;
+    b.setAttribute('aria-label', `${d}, ${planned ? 'training' : 'rest'}`);
     b.className = d === state.planDay ? 'active' : '';
     b.onclick = () => { state.planDay = d; renderPlanTab(); };
     dayTabs.appendChild(b);
   });
 
   $('#copyDayBtn').onclick = () => {
-    const options = DAYS.filter(d => d !== state.planDay);
-    const choice = prompt(`Copy which day's exercises into ${state.planDay}?\n(${options.join(', ')})`);
-    const match = options.find(d => d.toLowerCase() === (choice || '').trim().toLowerCase());
-    if (!match) { if (choice !== null) toast('Type a day name exactly, e.g. Monday.'); return; }
-    if (plan.days[state.planDay]?.length && !confirm(`This replaces ${state.planDay}'s current exercises with ${match}'s. Continue?`)) return;
-    plan.days[state.planDay] = (plan.days[match] || []).map(ex => ({ ...ex, id: uid() }));
-    Storage.savePlan(plan);
-    renderPlanTab();
-    toast(`Copied ${match} into ${state.planDay}.`);
+    const sources = DAYS.filter(d => d !== state.planDay && (plan.days[d] || []).length);
+    if (!sources.length) { toast('No other day has exercises yet.'); return; }
+    openActionSheet(`Copy into ${state.planDay}`, sources.map(d => [d, plan.days[d].map(e => escapeHtml(e.name)).join(', '), () => {
+      if (dayExercises.length && !confirm(`This replaces ${state.planDay}'s current exercises with ${d}'s. Continue?`)) return;
+      plan.days[state.planDay] = plan.days[d].map(ex => ({ ...ex, id: uid() }));
+      Storage.savePlan(plan);
+      renderPlanTab();
+      toast(`Copied ${d} into ${state.planDay}.`);
+    }]));
   };
 
   const list = $('#planExerciseList');
-  const exercises = plan.days[state.planDay] || [];
-  if (exercises.length === 0) {
-    list.innerHTML = `<div class="empty-state">Rest day — or just not set yet. Add an exercise to start training ${state.planDay}s.</div>`;
-  } else {
-    list.innerHTML = '';
-    exercises.forEach((ex, idx) => {
-      const row = document.createElement('div');
-      row.className = 'exercise-row';
-      row.innerHTML = `
-        <div>
-          <div class="exercise-name">${ex.name}${ex.standardLift ? ` <span class="pill" style="background:var(--surface-2);color:var(--text-dim);">${ex.standardLift}</span>` : ''}</div>
-          <div class="exercise-meta">${ex.muscle}${ex.equipment ? ` · ${ex.equipment}` : ''} · ${ex.sets} sets × ${ex.repLow}-${ex.repHigh} reps · starting ${fmtWeight(ex.currentWeight, ex.unit)}</div>
-        </div>
-        <div class="row today-action-row" style="gap:6px;">
-          <button class="btn btn-sm" data-act="up" ${idx === 0 ? 'disabled' : ''}>↑</button>
-          <button class="btn btn-sm" data-act="down" ${idx === exercises.length - 1 ? 'disabled' : ''}>↓</button>
-          <button class="btn btn-sm" data-act="edit">Edit</button>
-          <button class="btn btn-sm" data-act="replace">Replace</button>
-          <button class="btn btn-sm btn-danger" data-act="remove">Remove</button>
-        </div>
-      `;
-      row.querySelector('[data-act="remove"]').onclick = () => {
+  const save = () => { Storage.savePlan(plan); renderPlanTab(); };
+  const openForm = (ex, replace) => {
+    renderAddExerciseForm(ex, replace);
+    $('#addExerciseForm').scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+  if (dayExercises.length === 0) list.innerHTML = `<p class="empty-state">Nothing here yet. Add an exercise to train on ${state.planDay}s.</p>`;
+  dayExercises.forEach((ex, idx) => {
+    const row = document.createElement('button');
+    row.className = 'ex-item';
+    row.innerHTML = `
+      <span class="ex-item-main"><strong>${escapeHtml(ex.name)}</strong><span>${escapeHtml(ex.muscle)}</span></span>
+      <span class="ex-item-target"><strong>${ex.sets} × ${ex.repLow}–${ex.repHigh}</strong><span>${Number(ex.currentWeight) > 0 ? `from ${ex.currentWeight} ${ex.unit}` : 'Bodyweight'}</span></span>`;
+    row.onclick = () => {
+      const swap = (to) => { const arr = plan.days[state.planDay]; [arr[idx], arr[to]] = [arr[to], arr[idx]]; save(); };
+      const options = [
+        ['Edit sets, reps and weight', '', () => openForm(ex)],
+        ['Replace with another exercise', '', () => openForm(ex, true)]
+      ];
+      if (idx > 0) options.push(['Move up', '', () => swap(idx - 1)]);
+      if (idx < dayExercises.length - 1) options.push(['Move down', '', () => swap(idx + 1)]);
+      options.push([`Remove from ${state.planDay}`, '', () => {
         if (!confirm(`Remove ${ex.name} from ${state.planDay}?`)) return;
         plan.days[state.planDay] = plan.days[state.planDay].filter(e => e.id !== ex.id);
-        Storage.savePlan(plan);
-        renderPlanTab();
-      };
-      row.querySelector('[data-act="edit"]').onclick = () => renderAddExerciseForm(ex);
-      row.querySelector('[data-act="replace"]').onclick = () => renderAddExerciseForm(ex, true);
-      row.querySelector('[data-act="up"]').onclick = () => {
-        if (idx === 0) return;
-        const arr = plan.days[state.planDay];
-        [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
-        Storage.savePlan(plan); renderPlanTab();
-      };
-      row.querySelector('[data-act="down"]').onclick = () => {
-        const arr = plan.days[state.planDay];
-        if (idx === arr.length - 1) return;
-        [arr[idx + 1], arr[idx]] = [arr[idx], arr[idx + 1]];
-        Storage.savePlan(plan); renderPlanTab();
-      };
-      list.appendChild(row);
-    });
-  }
+        save();
+      }, 'danger']);
+      openActionSheet(escapeHtml(ex.name), options);
+    };
+    list.appendChild(row);
+  });
 
-  $('#addExerciseBtn').onclick = () => renderAddExerciseForm();
+  $('#addExerciseBtn').onclick = () => openForm();
 }
 
 const EQUIPMENT_OPTIONS = ['Barbell', 'Dumbbells', 'Machines', 'Cables', 'Bodyweight only', 'Kettlebells', 'Bands'];
@@ -2252,7 +2257,7 @@ function renderAddExerciseForm(existing, replaceMode) {
   function renderMuscleStep() {
     container.innerHTML = `
       <div class="card">
-        <h3>${isReplace ? 'Replace exercise' : isEdit ? 'Link this exercise' : 'Add exercise'} — ${state.planDay}</h3>
+        <h3>${isReplace ? 'Replace exercise' : isEdit ? 'Link this exercise' : 'Add exercise'}, ${state.planDay}</h3>
         ${isEdit && !isReplace ? `<p class="helper-text">This exercise (${escapeHtml(existing.name)}) isn't linked to your library yet — pick a matching exercise below, or create it, so progress tracks correctly across days.</p>` : ''}
         <label>What body part are you training?</label>
         <div class="builder-chip-group" id="muscleChips"></div>
@@ -2275,7 +2280,7 @@ function renderAddExerciseForm(existing, replaceMode) {
     const options = Storage.getExerciseLibrary().filter(d => d.muscle === pickedMuscle);
     container.innerHTML = `
       <div class="card">
-        <h3>${isReplace ? 'Replace exercise' : 'Add exercise'} — ${pickedMuscle}</h3>
+        <h3>${isReplace ? 'Replace exercise' : 'Add exercise'}, ${pickedMuscle.toLowerCase()}</h3>
         ${options.length === 0
           ? `<p class="helper-text">Nothing in your library for ${pickedMuscle} yet — create the first one.</p>`
           : `<label>Pick from your library</label><div class="builder-chip-group" id="defChips"></div>`}
@@ -2352,7 +2357,7 @@ function renderAddExerciseForm(existing, replaceMode) {
     const suggested = ADVANCED_SET_SUGGESTIONS[def.muscle];
     container.innerHTML = `
       <div class="card">
-        <h3>${isEdit && !isReplace ? 'Edit' : isReplace ? 'Replace with' : 'Add'} — ${state.planDay}</h3>
+        <h3>${isEdit && !isReplace ? 'Edit' : isReplace ? 'Replace with' : 'Add'}, ${state.planDay}</h3>
         <div class="exercise-name">${escapeHtml(def.name)}</div>
         <div class="exercise-meta">${def.muscle} · ${def.equipment} · ${def.type}${!isEdit || isReplace ? ` — <a href="#" id="changeDefLink">change</a>` : ''}</div>
         <div class="row" style="margin-top:10px;">
@@ -2423,65 +2428,13 @@ function renderAddExerciseForm(existing, replaceMode) {
 }
 
 
-/* ---------------- TODAY TAB ---------------- */
-// Mirrors workoutMode.setsCache but for the regular (non-Workout-Mode)
-// Today tab, which never had this protection — meaning any re-render
-// (switching tabs and back, or anything else) silently discarded
-// anything typed but not yet saved. Keyed by exercise id; reset whenever
-// the calendar date changes.
-let todaySetsCache = {};
-let todaySetsCacheDate = null;
-
-function captureExerciseSetsToCache(exId, setsWrap) {
-  const rows = $all('.set-row:not(.set-header)', setsWrap);
-  todaySetsCache[exId] = rows.map(row => {
-    if (row.classList.contains('set-row-advanced')) {
-      return {
-        advancedType: row.dataset.advancedType,
-        stages: $all('.adv-stage-row', row).map(sr => ({
-          weight: sr.querySelector('.adv-stage-weight').value,
-          reps: sr.querySelector('.adv-stage-reps').value
-        }))
-      };
-    }
-    return {
-      weightVal: row.querySelector('.set-weight').value,
-      repsVal: row.querySelector('.set-reps').value,
-      rpeVal: row.querySelector('.set-rpe').value,
-      weightPh: row.querySelector('.set-weight').placeholder,
-      repsPh: row.querySelector('.set-reps').placeholder,
-      rpePh: row.querySelector('.set-rpe').placeholder
-    };
-  });
-  const { name: activeName } = Profiles.getActive();
-  Storage.saveTodayDraft(activeName, todaySetsCacheDate, todaySetsCache);
-}
-
-function restoreExerciseSetsFromCache(exId, setsWrap, unit) {
-  const cached = todaySetsCache[exId];
-  if (!cached || cached.length === 0) return false;
-  resetSetsContainer(setsWrap, unit);
-  cached.forEach(c => {
-    if (c.advancedType) {
-      addAdvancedSetRow(setsWrap, c.advancedType, unit, c.stages);
-      return;
-    }
-    addSetRow(setsWrap, c.weightPh, c.repsPh, unit, c.rpePh);
-    const row = setsWrap.lastElementChild;
-    row.querySelector('.set-weight').value = c.weightVal;
-    row.querySelector('.set-reps').value = c.repsVal;
-    row.querySelector('.set-rpe').value = c.rpeVal;
-  });
-  return true;
-}
-
-let todayForceShowForm = false;
+/* ---------------- LOG A DIFFERENT WORKOUT ---------------- */
 // Lets you describe a workout that wasn't the planned one in plain
 // language and have the AI turn it into a real logged session — for
 // whenever you trained but did something completely different from
 // what was scheduled and still want it to count.
 function openAdHocWorkoutModal(settings) {
-  openSheetModal('📝 Log a different workout', (body, close) => {
+  openSheetModal('Log something else', (body, close) => {
     body.innerHTML = `
       <p class="helper-text">Describe what you actually did today — traditional exercises with weight/reps, a class or cardio activity like Pilates, Zumba, or yoga, or a mix of both. The AI will turn it into a logged session.</p>
       <textarea id="adhocDescription" rows="4" placeholder="e.g. Did 3 sets of bench press at 135 for 8, then a 45 minute Zumba class"></textarea>
@@ -2564,324 +2517,7 @@ function commitAdHocWorkout(parsedExercises, cardioActivities, settings) {
   renderTodayTab();
 }
 
-// Populates a fresh (uncached) sets-log for an exercise — if it has a
-// default set style other than standard, the last prescribed set comes
-// pre-built as that advanced type instead of a plain standard row.
-function populateInitialSets(setsWrap, ex, rx) {
-  const style = ex.defaultSetStyle;
-  const hasAdvanced = style && style !== 'standard';
-  const standardCount = hasAdvanced ? Math.max(0, rx.sets - 1) : rx.sets;
-  for (let i = 0; i < standardCount; i++) addSetRow(setsWrap, rx.weight, rx.reps, ex.unit);
-  if (hasAdvanced) addAdvancedSetRow(setsWrap, style, ex.unit);
-}
-
-function renderTodayTab() {
-  const today = isoDate();
-  const { name: activeName } = Profiles.getActive();
-  if (todaySetsCacheDate !== today) {
-    todaySetsCache = Storage.getTodayDraft(activeName, today) || {};
-    todaySetsCacheDate = today;
-  }
-  const { templateDay, exercises, isVacation } = Scheduler.effectiveDayFor(today);
-  const cycle = Storage.getCycle();
-  const wk = Progression.weekNumberFor(cycle, today);
-  const upcomingType = Progression.weekType(cycle, wk);
-  const logs = Storage.getLogs();
-  const settings = Storage.getSettings();
-  const plan = Storage.getPlan();
-  const panel = $('#panel-today');
-
-  const alreadyLoggedToday = logs.some(l => l.date === today);
-  if (alreadyLoggedToday && !todayForceShowForm) {
-    const ENCOURAGE_MESSAGES = ['Your turn! 💪', 'Beat my numbers today 😏', "Let's go, keep the streak alive! 🔥", 'No excuses — get yours in today 😉'];
-    panel.innerHTML = `
-      <div class="card" style="text-align:center;">
-        <h2 style="font-size:22px;margin-bottom:6px;">✅ Workout complete</h2>
-        <p class="helper-text">You've completed today's workout (${templateDay}). Nice work — now go encourage your partner to get theirs in.</p>
-        <div class="row" style="justify-content:center;margin-top:14px;flex-wrap:wrap;" id="encourageRow">
-          ${ENCOURAGE_MESSAGES.map(m => `<button class="btn btn-sm encourage-btn" data-msg="${escapeHtml(m)}">${escapeHtml(m)}</button>`).join('')}
-        </div>
-        <button class="btn btn-sm" id="logAnotherBtn" style="margin-top:14px;">Log another session today</button>
-      </div>
-    `;
-    $all('.encourage-btn', panel).forEach(btn => {
-      btn.onclick = () => {
-        Storage.addPost({ type: 'comment', authorProfile: activeName, authorColor: settings.tagColor, text: btn.dataset.msg });
-        pushImmediate();
-        toast('Sent!');
-      };
-    });
-    $('#logAnotherBtn').onclick = () => { todayForceShowForm = true; renderTodayTab(); };
-    renderWeekDial();
-    return;
-  }
-  todayForceShowForm = false;
-
-  const overrides = Storage.getWeekOverrides();
-  const wasReshuffled = !!overrides[mondayOf(today)];
-
-  panel.innerHTML = `
-    <div class="card row" style="justify-content:space-between;">
-      <div>
-        <h3 style="margin-bottom:2px;">${new Date().toLocaleDateString(undefined,{weekday:'long', month:'short', day:'numeric'})}</h3>
-        <div class="exercise-meta">Scheduled: ${templateDay}${wasReshuffled ? ' (reshuffled this week)' : ''}</div>
-      </div>
-      <div class="row today-action-row">
-        ${isVacation
-          ? `<button class="btn btn-sm" id="exitVacationBtn">Back to normal plan</button>`
-          : `<button class="btn btn-sm" id="missedBtn">Couldn't make it today</button><button class="btn btn-sm" id="vacationBtn">🏖️ Vacation mode</button>`}
-        <button class="btn btn-sm" id="adhocWorkoutBtn">📝 I did something else</button>
-        ${wasReshuffled ? '<button class="btn btn-sm" id="resetWeekBtn">Undo reshuffle</button>' : ''}
-      </div>
-    </div>
-    <div id="todayExercises"></div>
-    <div class="card" id="chirpCard" style="display:none;">
-      <label>Chirp your household (optional)</label>
-      <input id="chirpInput" placeholder="Add a message to your completion post…" maxlength="80">
-      <div class="builder-chip-group" id="chirpChips"></div>
-    </div>
-    <div class="row" style="margin-top:10px;">
-      <button class="btn btn-primary" id="saveSessionBtn">Save today's session</button>
-      <button class="btn" id="startWorkoutModeBtn" style="display:none;">🏋️ Start Workout Mode</button>
-    </div>
-  `;
-
-  $('#adhocWorkoutBtn').onclick = () => openAdHocWorkoutModal(settings);
-
-  $('#missedBtn')?.addEventListener('click', () => {
-    const ok = Scheduler.markMissed(today);
-    toast(ok ? "Shifted this week's remaining sessions to fit it in." : 'Nothing scheduled today to shift.');
-    renderTodayTab();
-  });
-  $('#vacationBtn')?.addEventListener('click', () => {
-    if (!exercises || exercises.length === 0) { toast('Nothing scheduled today to substitute for.'); return; }
-    const subs = Storage.buildVacationSubstitutes(exercises, settings.units);
-    if (subs.length === 0) { toast("Couldn't find bodyweight substitutes for today's muscle groups."); return; }
-    Storage.setVacationOverride(today, subs);
-    pushImmediate();
-    toast('Bodyweight substitutes ready — no equipment needed today.');
-    renderTodayTab();
-  });
-  $('#exitVacationBtn')?.addEventListener('click', () => {
-    Storage.clearVacationOverride(today);
-    pushImmediate();
-    renderTodayTab();
-  });
-  const resetBtn = $('#resetWeekBtn');
-  if (resetBtn) resetBtn.onclick = () => { Scheduler.resetWeek(today); renderTodayTab(); };
-
-  const list = $('#todayExercises');
-  if (!exercises || exercises.length === 0) {
-    list.innerHTML = `<div class="empty-state">No session scheduled today. Enjoy the rest day, or set one up in Plan.</div>`;
-    $('#saveSessionBtn').style.display = 'none';
-    return;
-  }
-  $('#startWorkoutModeBtn').style.display = 'inline-block';
-  $('#startWorkoutModeBtn').onclick = () => enterWorkoutMode(exercises, templateDay, upcomingType, logs, settings);
-  $('#chirpCard').style.display = 'block';
-  const chirpChips = $('#chirpChips');
-  const stockChirps = ['Your turn! 💪', "Let's gooo!", 'Beat that 😏', "Don't break the streak!", 'Feeling strong today 🔥'];
-  stockChirps.forEach(c => {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'builder-chip';
-    chip.textContent = c;
-    chip.onclick = () => { $('#chirpInput').value = c; };
-    chirpChips.appendChild(chip);
-  });
-
-  exercises.forEach(ex => {
-    const exLogs = logsForExercise(ex, logs, plan);
-    const rx = Progression.nextPrescription(ex, exLogs, upcomingType);
-    const plateauMsg = Progression.detectPlateau(exLogs);
-    const lastEntry = exLogs[exLogs.length - 1];
-    const restSecs = Progression.suggestedRestSeconds(ex.repLow, ex.type);
-
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.dataset.exerciseId = ex.id;
-    card.innerHTML = `
-      <h3>${ex.name} <span class="exercise-meta">· ${ex.muscle}</span></h3>
-      ${lastEntry ? `<div class="prev-session">Last time: ${lastEntry.sets.map(s => formatSetForDisplay(s, ex.unit)).join(', ')} (avg RPE ${(lastEntry.sets.map(Progression.normalizeSetForProgression).reduce((a,s)=>a+(Number(s.rpe)||8),0)/lastEntry.sets.length).toFixed(1)})</div>` : ''}
-      <div class="rx-box ${upcomingType !== 'train' ? upcomingType : ''}">
-        Target: <strong>${rx.sets} × ${rx.reps} @ ${fmtWeight(rx.weight, ex.unit)}</strong> <span class="exercise-meta">(rep range: ${ex.repLow}-${ex.repHigh})</span><br>${rx.note}
-      </div>
-      ${plateauMsg ? `<div class="plateau-banner">⚠ ${plateauMsg} <button class="btn btn-sm" data-act="ai-swap" style="margin-top:6px;">Suggest a swap</button></div>` : ''}
-      <div class="warmup-list" data-act="warmup"></div>
-      <div class="plate-calc" data-act="plates" style="display:none;"></div>
-      <div class="ai-cue" style="margin-top:8px;"></div>
-      <div class="sets-log" style="margin-top:10px;"></div>
-      <div class="row today-action-row" style="margin-top:8px;">
-        <button class="btn btn-sm add-set-btn">+ Add set</button>
-        <button class="btn btn-sm add-adv-set-btn">+ Add advanced set</button>
-        ${lastEntry ? '<button class="btn btn-sm copy-last-btn">Copy last time\'s numbers</button>' : ''}
-        ${ex.type === 'compound' ? '<button class="btn btn-sm plates-btn">Show plates</button>' : ''}
-        <button class="btn btn-sm cue-btn">Get form cue</button>
-        <button class="btn btn-sm rest-btn">Start rest timer</button>
-      </div>
-      <div class="adv-type-picker-slot"></div>
-      <div class="rest-timer-slot"></div>
-    `;
-
-    // warm-up ramp
-    if (ex.type === 'compound') {
-      const ramp = Progression.warmupRamp(rx.weight, ex.unit, Progression.incrementFor(ex));
-      if (ramp.length) {
-        card.querySelector('[data-act="warmup"]').innerHTML =
-          `<strong style="color:var(--text-dim);">Warm-up:</strong>` +
-          ramp.map(r => `<div class="wu-row"><span>${r.weight}${ex.unit}</span><span>${r.reps} reps</span></div>`).join('');
-      }
-    }
-
-    const setsWrap = card.querySelector('.sets-log');
-    const restoredFromCache = restoreExerciseSetsFromCache(ex.id, setsWrap, ex.unit);
-    if (!restoredFromCache) {
-      populateInitialSets(setsWrap, ex, rx);
-    }
-    captureExerciseSetsToCache(ex.id, setsWrap); // seed the cache to match what's on screen right away
-    setsWrap.addEventListener('input', () => captureExerciseSetsToCache(ex.id, setsWrap));
-    new MutationObserver(() => captureExerciseSetsToCache(ex.id, setsWrap)).observe(setsWrap, { childList: true, subtree: true });
-
-    card.querySelector('.add-set-btn').onclick = () => addSetRow(setsWrap, rx.weight, rx.reps, ex.unit);
-
-    card.querySelector('.add-adv-set-btn').onclick = () => {
-      const slot = card.querySelector('.adv-type-picker-slot');
-      if (slot.innerHTML) { slot.innerHTML = ''; return; }
-      const suggested = ADVANCED_SET_SUGGESTIONS[ex.muscle];
-      slot.innerHTML = `
-        <p class="helper-text" style="margin-top:6px;">Counts as one set toward your total, however many stages you log.</p>
-        <div class="builder-chip-group" id="advTypeChips-${ex.id}"></div>
-      `;
-      const chipWrap = slot.querySelector(`#advTypeChips-${ex.id}`);
-      Object.entries(ADVANCED_SET_LABELS).forEach(([key, label]) => {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'builder-chip';
-        chip.textContent = key === suggested ? `${label} ⭐ suggested for ${ex.muscle}` : label;
-        chip.onclick = () => { addAdvancedSetRow(setsWrap, key, ex.unit); slot.innerHTML = ''; };
-        chipWrap.appendChild(chip);
-      });
-    };
-
-    const copyBtn = card.querySelector('.copy-last-btn');
-    if (copyBtn) copyBtn.onclick = () => {
-      resetSetsContainer(setsWrap, ex.unit);
-      lastEntry.sets.forEach(s => {
-        if (s.advanced) addAdvancedSetRow(setsWrap, s.advanced, ex.unit, s.stages);
-        else addSetRow(setsWrap, s.weight, s.reps, ex.unit, s.rpe);
-      });
-      toast("Filled in with last time's numbers.");
-    };
-
-    const platesBtn = card.querySelector('.plates-btn');
-    if (platesBtn) platesBtn.onclick = () => {
-      const slot = card.querySelector('[data-act="plates"]');
-      const result = calcPlates(rx.weight, settings);
-      slot.style.display = 'block';
-      slot.innerHTML = result.error
-        ? result.error
-        : `Per side: ${result.perSide.map(p => `<span class="plate-chip">${p}${settings.units}</span>`).join('') || 'bar only'} &nbsp;(bar: ${settings.barWeight}${settings.units})`;
-    };
-
-    card.querySelector('.cue-btn').onclick = async (e) => {
-      e.target.disabled = true; e.target.textContent = 'Thinking…';
-      const cue = await AI.mindMuscleCue(ex.name, ex.muscle);
-      card.querySelector('.ai-cue').innerHTML = `<div class="ai-tip"><span class="tag">${cue.source === 'ai' ? 'AI cue' : 'Offline tip'}</span>${cue.text}</div>`;
-      e.target.disabled = false; e.target.textContent = 'Get form cue';
-    };
-
-    const swapBtn = card.querySelector('[data-act="ai-swap"]');
-    if (swapBtn) swapBtn.onclick = async () => {
-      swapBtn.disabled = true; swapBtn.textContent = 'Thinking…';
-      const sug = await AI.suggestExercise(ex.muscle, '', ex.name);
-      card.querySelector('.ai-cue').innerHTML = `<div class="ai-tip"><span class="tag">${sug.source === 'ai' ? 'AI suggestion' : 'Offline suggestion'}</span>${sug.text}</div>`;
-      swapBtn.disabled = false; swapBtn.textContent = 'Suggest a swap';
-    };
-
-    card.querySelector('.rest-btn').onclick = (e) => startRestTimer(card.querySelector('.rest-timer-slot'), restSecs, settings.restTimerSound);
-
-    list.appendChild(card);
-  });
-
-  $('#saveSessionBtn').onclick = () => {
-    const getSets = (exId) => {
-      const card = list.querySelector(`.card[data-exercise-id="${exId}"]`);
-      return $all('.set-row:not(.set-header)', card).map(readSetRow);
-    };
-    const incomplete = findIncompleteExercise(exercises, getSets);
-    if (incomplete) { toast(`Fill out "${incomplete}" before saving — every exercise needs at least one set with weight and reps.`); return; }
-    const chirp = $('#chirpInput')?.value || '';
-    finalizeSession(templateDay, exercises, logs, getSets, chirp);
-    todaySetsCache = {};
-    Storage.clearTodayDraft();
-    renderTodayTab();
-  };
-}
-
-// Shared by the normal Today-tab save button and Live Workout Mode's finish
-// button — getSetsForExercise(exerciseId) returns that exercise's logged sets.
-// Returns the name of the first exercise that's missing a set entirely,
-// or has a set with no weight/reps recorded — or null if everything's
-// filled out. Shared by the normal Today tab save and Workout Mode finish.
-function findIncompleteExercise(exercises, getSetsForExercise) {
-  for (const ex of exercises) {
-    const sets = getSetsForExercise(ex.id) || [];
-    if (sets.length === 0) return ex.name;
-    const invalid = sets.some(s => {
-      if (s.advanced) return !s.stages || s.stages.length < 2 || s.stages.some(st => !st.weight || !st.reps);
-      return !s.weight || !s.reps;
-    });
-    if (invalid) return ex.name;
-  }
-  return null;
-}
-
-function finalizeSession(templateDay, exercises, logs, getSetsForExercise, chirp) {
-  const plan = Storage.getPlan();
-  const entry = { date: isoDate(), day: templateDay, exercises: [] };
-  let prCount = 0;
-  exercises.forEach(ex => {
-    const sets = getSetsForExercise(ex.id) || [];
-    const priorBest = bestOneRmEver(ex, logs, plan).oneRm;
-    const newTop = Progression.topSetOf({ sets });
-    if (newTop.oneRm > priorBest && priorBest > 0) prCount++;
-    entry.exercises.push({ exerciseId: ex.id, exerciseDefId: ex.exerciseDefId || null, name: ex.name, muscle: ex.muscle, sets });
-  });
-  Storage.addLog(entry);
-  const { name: activeName } = Profiles.getActive();
-  const settings = Storage.getSettings();
-
-  const tokensEarned = (settings.tokensPerWorkout || 10) + prCount * (settings.tokensPerPR || 15);
-  Storage.addTokens(tokensEarned, `Completed ${templateDay}'s workout${prCount > 0 ? ` + ${prCount} PR${prCount > 1 ? 's' : ''}` : ''}`);
-
-  const prLine = prCount > 0 ? ` (${prCount} new PR${prCount > 1 ? 's' : ''} 🎉)` : '';
-  const chirpLine = chirp && chirp.trim() ? ` — "${chirp.trim()}"` : '';
-  Storage.addPost({
-    type: 'workout_complete',
-    authorProfile: activeName,
-    authorColor: settings.tagColor,
-    text: `completed ${templateDay}'s workout${prLine}${chirpLine}`
-  });
-  toast(prCount > 0
-    ? `Session saved. <span class="pr-toast-badge">${prCount} New PR${prCount > 1 ? 's' : ''}!</span> +${tokensEarned} <span class="coin-badge" style="width:13px;height:13px;"></span>`
-    : `Session saved. +${tokensEarned} <span class="coin-badge" style="width:13px;height:13px;"></span> — next week's targets will update from this.`);
-  if (prCount > 0) { fireConfetti(); playChime('pr'); }
-  pushImmediate();
-  return { prCount, tokensEarned };
-}
-
-/* ---------------- LIVE WORKOUT MODE ---------------- */
-let workoutMode = { idx: 0, exercises: [], templateDay: '', setsCache: {} };
-let wakeLockSentinel = null;
-
-async function requestWakeLock() {
-  try {
-    if ('wakeLock' in navigator) wakeLockSentinel = await navigator.wakeLock.request('screen');
-  } catch (e) { console.error('Wake lock request failed', e); }
-}
-function releaseWakeLock() {
-  if (wakeLockSentinel) { wakeLockSentinel.release().catch(() => {}); wakeLockSentinel = null; }
-}
+/* ---------------- BACKGROUND SYNC ---------------- */
 let lastAutoSyncCheck = 0;
 function hasOpenTransientForm() {
   return ['addShopItemForm', 'planBuilderForm', 'addExerciseForm', 'addBookForm', 'studyRecallArea', 'planReviewResults', 'presetQuestionResult'].some(id => {
@@ -2890,14 +2526,10 @@ function hasOpenTransientForm() {
   });
 }
 
-// True whenever the Today tab (or Workout Mode) currently has an editable
-// set-logging UI on screen — including "Log another session today" after
-// finishing. A silent background sync must never blow this away mid-entry,
-// which is exactly what was happening every ~12 seconds before this guard.
+// True while the logger is open. A silent background sync must never
+// re-render the screen out from under a set being entered.
 function isLoggingWorkout() {
-  return !!document.querySelector('#todayExercises .set-row:not(.set-header)') ||
-    !!document.querySelector('#wmSetsLog .set-row:not(.set-header)') ||
-    todayForceShowForm;
+  return !!document.querySelector('#workoutModeOverlay');
 }
 
 // A hand in progress (or just finished, showing its result) shouldn't get
@@ -2954,128 +2586,6 @@ document.addEventListener('visibilitychange', () => {
 // to background/foreground the app or force-quit and reopen it.
 setInterval(maybeAutoSync, 12000);
 
-function enterWorkoutMode(exercises, templateDay, upcomingType, logs, settings) {
-  workoutMode = { idx: 0, exercises, templateDay, setsCache: {} };
-  const overlay = document.createElement('div');
-  overlay.id = 'workoutModeOverlay';
-  overlay.className = 'workout-mode-overlay';
-  document.body.appendChild(overlay);
-  requestWakeLock();
-  renderWorkoutModeScreen(upcomingType, logs, settings);
-}
-
-function exitWorkoutMode() {
-  releaseWakeLock();
-  const overlay = $('#workoutModeOverlay');
-  if (overlay) overlay.remove();
-}
-
-function saveWorkoutModeCurrentSets(exId) {
-  const setsWrap = $('#wmSetsLog');
-  if (!setsWrap) return;
-  workoutMode.setsCache[exId] = $all('.set-row:not(.set-header)', setsWrap).map(readSetRow);
-}
-
-function renderWorkoutModeScreen(upcomingType, logs, settings) {
-  const overlay = $('#workoutModeOverlay');
-  if (!overlay) return;
-  const plan = Storage.getPlan();
-  const ex = workoutMode.exercises[workoutMode.idx];
-  const exLogs = logsForExercise(ex, logs, plan);
-  const rx = Progression.nextPrescription(ex, exLogs, upcomingType);
-  const restSecs = Progression.suggestedRestSeconds(ex.repLow, ex.type);
-  const isLast = workoutMode.idx === workoutMode.exercises.length - 1;
-
-  const lastEntry = exLogs.length > 0 ? exLogs[exLogs.length - 1] : null;
-  const lastSummary = lastEntry ? (lastEntry.sets || []).map(s => formatSetForDisplay(s, ex.unit)).join(', ') : null;
-
-  overlay.innerHTML = `
-    <div class="wm-header">
-      <button class="btn btn-sm" id="wmExitBtn">✕ Exit</button>
-      <div class="wm-progress">${workoutMode.idx + 1} / ${workoutMode.exercises.length}</div>
-    </div>
-    <div class="wm-body">
-      <h2 class="wm-exercise-name">${ex.name}</h2>
-      <div class="exercise-meta" style="text-align:center;">${ex.muscle}</div>
-      <div class="wm-last-time">${lastSummary ? `Last time: <strong>${escapeHtml(lastSummary)}</strong>${lastEntry.date ? ` <span class="exercise-meta">(${lastEntry.date})</span>` : ''}` : 'First time logging this exercise — no history yet.'}</div>
-      <div class="rx-box ${upcomingType !== 'train' ? upcomingType : ''}" style="margin:10px auto 16px;max-width:380px;text-align:center;">
-        Target: <strong>${rx.sets} × ${rx.reps} @ ${fmtWeight(rx.weight, ex.unit)}</strong><br>
-        <span class="exercise-meta">Aiming for ${ex.repLow}-${ex.repHigh} reps per set</span><br>${rx.note}
-      </div>
-      <div class="sets-log" id="wmSetsLog" style="max-width:420px;margin:0 auto;"></div>
-      <div class="row today-action-row" style="justify-content:center;margin-top:12px;">
-        <button class="btn btn-sm" id="wmAddSetBtn">+ Add set</button>
-        <button class="btn btn-sm" id="wmAddAdvSetBtn">+ Add advanced set</button>
-        <button class="btn btn-sm" id="wmRestBtn">Start rest timer</button>
-      </div>
-      <div id="wmAdvTypeSlot" style="max-width:420px;margin:0 auto;"></div>
-      <div id="wmRestSlot" style="text-align:center;"></div>
-      ${isLast ? `<input id="wmChirpInput" placeholder="Add a chirp for your household (optional)" maxlength="80" style="max-width:420px;margin:14px auto 0;display:block;">` : ''}
-    </div>
-    <div class="wm-nav">
-      <button class="btn" id="wmPrevBtn" ${workoutMode.idx === 0 ? 'disabled' : ''}>← Prev</button>
-      ${isLast
-        ? `<button class="btn btn-primary" id="wmFinishBtn">Finish workout 🎉</button>`
-        : `<button class="btn btn-primary" id="wmNextBtn">Next →</button>`}
-    </div>
-  `;
-
-  const setsWrap = $('#wmSetsLog');
-  const cached = workoutMode.setsCache[ex.id];
-  if (cached && cached.length) {
-    resetSetsContainer(setsWrap, ex.unit);
-    cached.forEach(s => {
-      if (s.advanced) addAdvancedSetRow(setsWrap, s.advanced, ex.unit, s.stages);
-      else addSetRow(setsWrap, s.weight, s.reps, ex.unit, s.rpe);
-    });
-  } else {
-    populateInitialSets(setsWrap, ex, rx);
-  }
-
-  $('#wmExitBtn').onclick = () => {
-    saveWorkoutModeCurrentSets(ex.id);
-    if (confirm('Exit Workout Mode? Nothing logged so far is saved yet — you can jump back into the regular Today tab and save from there, or return to Workout Mode later this session.')) exitWorkoutMode();
-  };
-  $('#wmAddSetBtn').onclick = () => addSetRow(setsWrap, rx.weight, rx.reps, ex.unit);
-  $('#wmAddAdvSetBtn').onclick = () => {
-    const slot = $('#wmAdvTypeSlot');
-    if (slot.innerHTML) { slot.innerHTML = ''; return; }
-    const suggested = ADVANCED_SET_SUGGESTIONS[ex.muscle];
-    slot.innerHTML = `<div class="builder-chip-group" id="wmAdvTypeChips"></div>`;
-    const chipWrap = $('#wmAdvTypeChips');
-    Object.entries(ADVANCED_SET_LABELS).forEach(([key, label]) => {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'builder-chip';
-      chip.textContent = key === suggested ? `${label} ⭐ suggested` : label;
-      chip.onclick = () => { addAdvancedSetRow(setsWrap, key, ex.unit); slot.innerHTML = ''; };
-      chipWrap.appendChild(chip);
-    });
-  };
-  $('#wmRestBtn').onclick = () => startRestTimer($('#wmRestSlot'), restSecs, settings.restTimerSound);
-  const prevBtn = $('#wmPrevBtn');
-  if (prevBtn && workoutMode.idx > 0) prevBtn.onclick = () => { saveWorkoutModeCurrentSets(ex.id); workoutMode.idx--; renderWorkoutModeScreen(upcomingType, logs, settings); };
-  const nextBtn = $('#wmNextBtn');
-  if (nextBtn) nextBtn.onclick = () => { saveWorkoutModeCurrentSets(ex.id); workoutMode.idx++; renderWorkoutModeScreen(upcomingType, logs, settings); };
-  const finishBtn = $('#wmFinishBtn');
-  if (finishBtn) finishBtn.onclick = () => {
-    saveWorkoutModeCurrentSets(ex.id);
-    const getSets = (exId) => workoutMode.setsCache[exId];
-    const incomplete = findIncompleteExercise(workoutMode.exercises, getSets);
-    if (incomplete) {
-      const idx = workoutMode.exercises.findIndex(e => e.name === incomplete);
-      if (idx >= 0) workoutMode.idx = idx;
-      renderWorkoutModeScreen(upcomingType, logs, settings);
-      toast(`Fill out "${incomplete}" before finishing — every exercise needs at least one set with weight and reps.`);
-      return;
-    }
-    const chirp = $('#wmChirpInput')?.value || '';
-    finalizeSession(workoutMode.templateDay, workoutMode.exercises, logs, getSets, chirp);
-    exitWorkoutMode();
-    renderTodayTab();
-  };
-}
-
 function calcPlates(targetWeight, settings) {
   const perSideNeeded = (targetWeight - settings.barWeight) / 2;
   if (perSideNeeded < 0) return { error: `Target is lighter than the bar (${settings.barWeight}${settings.units}) — use a lighter bar or dumbbells.` };
@@ -3088,24 +2598,6 @@ function calcPlates(targetWeight, settings) {
   return { perSide: used, leftover: remaining };
 }
 
-function startRestTimer(slot, seconds, soundOn) {
-  let remaining = seconds;
-  slot.innerHTML = `<div class="rest-timer"><span id="restCountdown">${formatClock(remaining)}</span><button id="restCancel">Cancel</button></div>`;
-  const countdownEl = slot.querySelector('#restCountdown');
-  clearInterval(slot._timer);
-  slot._timer = setInterval(() => {
-    remaining--;
-    if (remaining <= 0) {
-      clearInterval(slot._timer);
-      slot.innerHTML = `<div class="rest-timer" style="color:var(--success);">Rest done — go!</div>`;
-      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-      if (soundOn) beep();
-      return;
-    }
-    countdownEl.textContent = formatClock(remaining);
-  }, 1000);
-  slot.querySelector('#restCancel').onclick = () => { clearInterval(slot._timer); slot.innerHTML = ''; };
-}
 
 function formatClock(s) { const m = Math.floor(s / 60); const sec = s % 60; return `${m}:${sec.toString().padStart(2, '0')}`; }
 
@@ -3167,47 +2659,9 @@ const ADVANCED_SET_LABELS = { drop: 'Drop set', cluster: 'Cluster set', restpaus
 // Formats one logged set for display, whether standard or advanced.
 function formatSetForDisplay(s, unit) {
   if (s.advanced && s.stages) {
-    return `${s.stages.map(st => `${st.weight}${unit}×${st.reps}`).join('→')} (${ADVANCED_SET_LABELS[s.advanced] || s.advanced})`;
+    return `${s.stages.map(st => `${st.weight} × ${st.reps}`).join(', ')} (${ADVANCED_SET_LABELS[s.advanced] || s.advanced})`;
   }
-  return `${s.weight}${unit}×${s.reps}`;
-}
-
-function setsHeaderHTML(unit) {
-  return `
-    <div class="set-row set-header">
-      <div class="set-num-col"></div>
-      <div>Weight (${unit})</div>
-      <div>Reps</div>
-      <div>RPE</div>
-      <div class="set-remove-col"></div>
-    </div>`;
-}
-
-function resetSetsContainer(container, unit) {
-  container.innerHTML = setsHeaderHTML(unit);
-}
-
-function renumberSets(container) {
-  $all('.set-row:not(.set-header)', container).forEach((row, i) => {
-    row.querySelector('.set-number').textContent = i + 1;
-  });
-}
-
-function addSetRow(container, weight, reps, unit, rpe) {
-  if (!container.querySelector('.set-header')) container.innerHTML = setsHeaderHTML(unit);
-  const row = document.createElement('div');
-  row.className = 'set-row';
-  const setNum = $all('.set-row:not(.set-header)', container).length + 1;
-  const rpeVal = rpe ?? 8;
-  row.innerHTML = `
-    <div class="set-number">${setNum}</div>
-    <div><input class="set-weight" type="number" placeholder="${weight}" inputmode="decimal"></div>
-    <div><input class="set-reps" type="number" placeholder="${reps}" inputmode="numeric"></div>
-    <div><input class="set-rpe" type="number" placeholder="${rpeVal}" min="1" max="10" step="0.5" inputmode="decimal"></div>
-    <button type="button" class="set-remove" aria-label="Remove set" title="Remove set">×</button>
-  `;
-  row.querySelector('.set-remove').onclick = () => { row.remove(); renumberSets(container); };
-  container.appendChild(row);
+  return `${s.weight} ${unit} × ${s.reps}`;
 }
 
 // An advanced set (drop/cluster/rest-pause) counts as exactly ONE set
@@ -3215,28 +2669,6 @@ function addSetRow(container, weight, reps, unit, rpe) {
 // a standard set — but holds a sequence of stages instead of a single
 // weight/reps/rpe. No RPE field: the whole point of these techniques is
 // training at or near failure, so RPE would just always read ~9-10.
-function addAdvancedSetRow(container, type, unit, existingStages) {
-  if (!container.querySelector('.set-header')) container.innerHTML = setsHeaderHTML(unit);
-  const row = document.createElement('div');
-  row.className = 'set-row set-row-advanced';
-  row.dataset.advancedType = type;
-  const setNum = $all('.set-row:not(.set-header)', container).length + 1;
-  row.innerHTML = `
-    <div class="adv-set-top">
-      <span class="set-number">${setNum}</span>
-      <span class="pill adv-set-pill">${ADVANCED_SET_LABELS[type]}</span>
-      <button type="button" class="set-remove" aria-label="Remove set" title="Remove set">×</button>
-    </div>
-    <div class="adv-stages"></div>
-    <button type="button" class="btn btn-sm adv-add-stage-btn">+ Add stage</button>
-  `;
-  const stagesWrap = row.querySelector('.adv-stages');
-  const stages = existingStages && existingStages.length ? existingStages : [{ weight: '', reps: '' }, { weight: '', reps: '' }];
-  stages.forEach(s => addAdvancedStageRow(stagesWrap, unit, s.weight, s.reps, type));
-  row.querySelector('.adv-add-stage-btn').onclick = () => addAdvancedStageRow(stagesWrap, unit, '', '', type);
-  row.querySelector('.set-remove').onclick = () => { row.remove(); renumberSets(container); };
-  container.appendChild(row);
-}
 
 function addAdvancedStageRow(stagesWrap, unit, weight, reps, type) {
   const stageRow = document.createElement('div');
@@ -3254,6 +2686,7 @@ function addAdvancedStageRow(stagesWrap, unit, weight, reps, type) {
   stageRow.querySelector('.adv-stage-remove').onclick = () => {
     if (stagesWrap.querySelectorAll('.adv-stage-row').length <= 1) return; // always keep at least one stage
     stageRow.remove();
+    stagesWrap.dispatchEvent(new Event('input', { bubbles: true }));
   };
   stagesWrap.appendChild(stageRow);
 }
@@ -3290,32 +2723,24 @@ function readNumberInput(inputEl) {
 
 /* ---------------- RECOVERY TAB ---------------- */
 function renderRecoveryTab() {
-  const logs = Storage.getLogs();
-  const percents = Recovery.allPercents(logs);
-  const panel = $('#panel-recovery');
-  panel.innerHTML = `
-    <div class="card">
-      <h3>Muscle map</h3>
-      <div class="bodymap-wrap">${BodyMap.render(percents)}</div>
-      <p class="helper-text" style="text-align:center;">Green = ready to train, red = fresh from a hard session. Grey areas aren't tracked as their own muscle group.</p>
+  const percents = Recovery.allPercents(Storage.getLogs());
+  const byNeed = [...MUSCLES].sort((a, b) => percents[a] - percents[b]);
+  const resting = byNeed.filter(m => percents[m] < 100);
+  $('#panel-recovery').innerHTML = `
+    <div class="headline">
+      <h2>${resting.length === 0 ? 'Everything is ready to train' : resting.length === MUSCLES.length ? 'Everything is still recovering' : `${MUSCLES.length - resting.length} of ${MUSCLES.length} muscles are ready`}</h2>
+      <p>${resting.length ? `${resting[0]} needs the most rest.` : 'No muscle group is still recovering.'}</p>
     </div>
-    <div class="card">
-      <h3>Detail</h3>
-      <p class="helper-text">A practical estimate based on time since your last session for each muscle and how hard that session was — not a lab measurement.</p>
-      <div class="recovery-grid" id="recoveryGrid"></div>
-    </div>`;
-  const grid = $('#recoveryGrid');
-  MUSCLES.forEach(m => {
-    const pct = percents[m];
-    const tile = document.createElement('div');
-    tile.className = 'muscle-tile';
-    tile.innerHTML = `
-      <div class="name">${m}</div>
-      <div class="muscle-bar-track"><div class="muscle-bar-fill" style="width:${pct}%; background:${Recovery.colorFor(pct)};"></div></div>
-      <div class="status">${pct}% · ${Recovery.statusLabel(pct)}</div>
-    `;
-    grid.appendChild(tile);
-  });
+    <div class="bodymap-wrap">${BodyMap.render(percents)}</div>
+    <div class="meter-list">
+      ${byNeed.map(m => `
+        <div class="meter-row">
+          <span>${m}</span>
+          <div class="muscle-bar-track"><div class="muscle-bar-fill" style="width:${percents[m]}%;background:${Recovery.colorFor(percents[m])};"></div></div>
+          <span class="meter-value">${percents[m] >= 100 ? 'Ready' : `${percents[m]}%`}</span>
+        </div>`).join('')}
+    </div>
+    <p class="helper-text">An estimate from how long ago and how hard you trained each muscle, not a measurement.</p>`;
 }
 
 /* ---------------- PROGRESS TAB ---------------- */
@@ -3372,74 +2797,47 @@ function renderProgressTab() {
   const plan = Storage.getPlan();
   const settings = Storage.getSettings();
   const panel = $('#panel-progress');
-  const streak = Consistency.currentStreakWeeks(logs);
-  const total = Consistency.totalSessions(logs);
   const adherence = Consistency.adherenceLast7Days(logs, plan);
+  const badges = computeBadges(logs, plan, settings);
+  const exercises = allPlanExercises();
+  if (!exercises.find(e => e.id === state.progressExerciseId)) state.progressExerciseId = exercises[0]?.id || null;
 
   panel.innerHTML = `
-    <div class="card">
-      <h3>Consistency</h3>
-      <div class="streak-stats">
-        <div class="streak-stat"><div class="num">${streak}</div><div class="lbl">Week streak</div></div>
-        <div class="streak-stat"><div class="num">${total}</div><div class="lbl">Sessions logged</div></div>
-        <div class="streak-stat"><div class="num">${adherence === null ? '—' : adherence + '%'}</div><div class="lbl">Last 7 days</div></div>
-      </div>
+    <section class="trend" id="trend"></section>
+    <div class="stat-row">
+      <div><strong>${Consistency.currentStreakWeeks(logs)}</strong><span>week streak</span></div>
+      <div><strong>${Consistency.totalSessions(logs)}</strong><span>sessions</span></div>
+      <div><strong>${adherence === null ? '–' : `${adherence}%`}</strong><span>of plan, last 7 days</span></div>
     </div>
-    <div class="card">
-      <h3>Trophy case</h3>
-      <div class="badge-grid" id="badgeGrid"></div>
-    </div>
-    <div class="card">
-      <h3>Exercise trend</h3>
-      <div class="exercise-picker" id="exercisePicker"></div>
-      <div id="progressChart"></div>
-      <div id="progressPR" class="helper-text"></div>
-    </div>
-  `;
+    <div class="section-head"><h3>Trophies</h3><span>${badges.filter(b => b.unlocked).length} of ${badges.length}</span></div>
+    <div class="badge-grid">
+      ${badges.map(b => `
+        <div class="badge-tile${b.unlocked ? ' unlocked' : ''}">
+          <div class="badge-icon">${b.icon}</div>
+          <div class="badge-label">${b.label}</div>
+          ${b.hint ? `<div class="badge-hint">${b.hint}</div>` : ''}
+        </div>`).join('')}
+    </div>`;
 
-  const badges = computeBadges(logs, plan, settings);
-  const badgeGrid = $('#badgeGrid');
-  badges.forEach(b => {
-    const tile = document.createElement('div');
-    tile.className = 'badge-tile' + (b.unlocked ? ' unlocked' : '');
-    tile.innerHTML = `
-      <div class="badge-icon">${b.icon}</div>
-      <div class="badge-label">${b.label}</div>
-      ${b.hint ? `<div class="badge-hint">${b.hint}</div>` : ''}
-    `;
-    badgeGrid.appendChild(tile);
-  });
-
-  const exercises = allPlanExercises();
-  if (exercises.length === 0) {
-    $('#exercisePicker').innerHTML = '';
-    $('#progressChart').innerHTML = '<div class="empty-state">Add exercises in Plan to start tracking trends.</div>';
+  const trend = $('#trend');
+  const chosen = exercises.find(e => e.id === state.progressExerciseId);
+  if (!chosen) {
+    trend.innerHTML = '<p class="empty-state">Add exercises in Plan and your strength trend will show up here.</p>';
     return;
   }
-  if (!state.progressExerciseId || !exercises.find(e => e.id === state.progressExerciseId)) {
-    state.progressExerciseId = exercises[0].id;
-  }
-  const picker = $('#exercisePicker');
-  exercises.forEach(ex => {
-    const b = document.createElement('button');
-    b.textContent = ex.name;
-    b.className = ex.id === state.progressExerciseId ? 'active' : '';
-    b.onclick = () => { state.progressExerciseId = ex.id; renderProgressTab(); };
-    picker.appendChild(b);
-  });
-
-  const chosen = exercises.find(e => e.id === state.progressExerciseId);
-  const entries = logsForExercise(chosen, logs, plan);
-  const points = entries.map(e => {
-    const top = Progression.topSetOf(e);
-    return { x: e.date.slice(5), y: top.oneRm };
-  });
-  $('#progressChart').innerHTML = `<h3 style="margin-bottom:8px;">${chosen.name} — estimated 1RM trend</h3>` + Charts.line(points, { unitLabel: chosen.unit });
-
+  const points = logsForExercise(chosen, logs, plan)
+    .map(e => ({ date: e.date, y: Progression.topSetOf(e).oneRm }))
+    .filter(p => p.y > 0);
   const best = bestOneRmEver(chosen, logs, plan);
-  $('#progressPR').textContent = best.oneRm > 0
-    ? `Best estimated 1RM: ${best.oneRm}${chosen.unit} (set on ${best.date})`
-    : 'Log a session with this exercise to start tracking.';
+  const gain = points.length > 1 ? points[points.length - 1].y - points[0].y : 0;
+  trend.innerHTML = `
+    <select id="trendPicker" class="title-select" aria-label="Exercise">${exercises.map(e => `<option value="${e.id}" ${e.id === chosen.id ? 'selected' : ''}>${escapeHtml(e.name)}</option>`).join('')}</select>
+    ${best.oneRm > 0 ? `
+      <div class="big-weight">${best.oneRm}<small>${chosen.unit}</small></div>
+      <p>Best estimated one-rep max${gain ? `. ${gain > 0 ? 'Up' : 'Down'} ${Math.abs(gain)} ${chosen.unit} since you started.` : ''}</p>` : ''}
+    <div id="progressChart"></div>`;
+  $('#trendPicker').onchange = (e) => { state.progressExerciseId = e.target.value; renderProgressTab(); };
+  Charts.mountLine($('#progressChart'), points, { unit: chosen.unit, label: `${chosen.name}, estimated one-rep max` });
 }
 
 /* ---------------- STATS TAB ---------------- */
@@ -3450,16 +2848,14 @@ function renderStatsTab() {
   const manual = settings.manualLifts || {};
   const panel = $('#panel-stats');
   panel.innerHTML = `
-    <div class="card row">
-      <div><label>Bodyweight (${settings.units})</label><input id="statBw" type="number" value="${settings.bodyweight}"></div>
-      <div><label>Gender (for standards table)</label><select id="statGender"><option value="male" ${settings.gender==='male'?'selected':''}>Male</option><option value="female" ${settings.gender==='female'?'selected':''}>Female</option></select></div>
+    <div id="tierCards" class="tier-list"></div>
+    <div class="inline-fields">
+      <div><label for="statBw">Bodyweight, ${settings.units}</label><input id="statBw" type="number" inputmode="decimal" value="${settings.bodyweight}"></div>
+      <div><label for="statGender">Compare with</label><select id="statGender"><option value="male" ${settings.gender === 'male' ? 'selected' : ''}>Men</option><option value="female" ${settings.gender === 'female' ? 'selected' : ''}>Women</option></select></div>
     </div>
-    <div id="tierCards"></div>
-    <div class="card">
-      <h3>Weekly volume vs. landmarks</h3>
-      <p class="helper-text">Working sets per week, per muscle, against general effective-volume ranges (MEV/MAV/MRV). A rough guide, not a hard rule.</p>
-      <div id="volumeRows"></div>
-    </div>
+    <div class="section-head"><h3>Weekly sets per muscle</h3></div>
+    <div id="volumeRows" class="meter-list"></div>
+    <p class="helper-text">Based on your plan and general effective-volume ranges. A guide, not a rule.</p>
   `;
 
   $('#statBw').onchange = (e) => { const s = Storage.getSettings(); s.bodyweight = Number(e.target.value) || s.bodyweight; Storage.saveSettings(s); renderStatsTab(); };
@@ -3479,15 +2875,13 @@ function renderStatsTab() {
     const s = Storage.getSettings();
     const result = Standards.tierFor(lift, s.gender, s.bodyweight, lifted);
     const card = document.createElement('div');
-    card.className = 'card tier-card';
+    const level = TIER_ORDER.indexOf(result.tier);
+    card.className = 'tier-row';
     card.innerHTML = `
-      <div class="tier-badge" style="background:${TIER_COLORS[result.tier]};">${result.tier.slice(0,3)}</div>
-      <div class="tier-info">
-        <div class="lift-name">${lift}</div>
-        <div class="tier-name">${result.tier}</div>
-        <div class="to-next">${lifted ? `Best: ${lifted}${s.units}` : 'No data yet'} ${result.nextTier ? `· ${result.toNext}${s.units} to ${result.nextTier}` : (result.tier==='Elite' ? '· Top tier' : '')}</div>
-        ${usingManual ? `<div class="row" style="margin-top:8px;"><input type="number" placeholder="Enter your best ${lift} (${s.units})" value="${manual[lift]||''}" data-lift="${lift}" class="manual-lift-input"></div>` : ''}
-      </div>
+      <div class="tier-top"><strong>${lift}</strong><span>${lifted ? `${lifted} ${s.units}` : ''}</span></div>
+      <div class="tier-scale" role="img" aria-label="${result.tier}">${TIER_ORDER.slice(1).map((t, i) => `<i class="${i < level ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="tier-bottom"><span>${lifted ? result.tier : 'Not logged yet'}</span><span>${lifted && result.nextTier ? `${result.toNext} ${s.units} to ${result.nextTier}` : ''}</span></div>
+      ${usingManual ? `<input type="number" inputmode="decimal" placeholder="Enter your best, ${s.units}" aria-label="Your best ${lift}" value="${manual[lift] || ''}" data-lift="${lift}" class="manual-lift-input">` : ''}
     `;
     cardsWrap.appendChild(card);
   });
@@ -3509,10 +2903,11 @@ function renderStatsTab() {
     const lm = VOLUME_LANDMARKS[m];
     const status = Volume.classify(m, sets);
     const row = document.createElement('div');
-    row.className = 'volume-row';
+    row.className = 'meter-row';
     row.innerHTML = `
-      <div class="vr-top"><span class="vlabel">${m}</span><span style="color:${status.color};">${sets} sets/wk · ${status.label}</span></div>
+      <span>${m}</span>
       ${Charts.bar(sets, lm.mrv, status.color)}
+      <span class="meter-value" title="${status.label}">${sets}<small>${status.short}</small></span>
     `;
     volWrap.appendChild(row);
   });
@@ -3524,39 +2919,55 @@ function renderSettingsTab() {
   const cycle = Storage.getCycle();
   const panel = $('#panel-settings');
   panel.innerHTML = `
-    <div class="card">
-      <h3>Appearance</h3>
-      <p class="helper-text">Pick a base mode, then a style — the style's accent colors adapt to whichever mode you're on (e.g. Light mode + Pink style gives a light background with pink accents).</p>
-      <label style="margin-top:8px;">Mode</label>
-      <div class="mode-toggle-row" id="modeToggleRow"></div>
-      <label style="margin-top:12px;">Style (accent)</label>
-      <div class="theme-swatches" id="settingsStyleSwatches"></div>
-    </div>
-    <div class="card">
-      <h3>Units & profile</h3>
+    <details class="fold" data-fold="Appearance"${state.openFolds['Appearance'] ? ' open' : ''}>
+      <summary>Appearance</summary>
+      <div class="fold-body">
+      <label>Mode</label>
+      <div class="segmented" id="modeToggleRow"></div>
+      <label>Accent</label>
+      <div class="theme-swatches" id="themeSwatches"></div>
+      <label>Font</label>
+      <div class="builder-chip-group" id="fontSwatches"></div>
+      <label>Background effect</label>
+      <div class="builder-chip-group" id="ambientSwatches"></div>
+      <label>Your avatar</label>
+      <div class="builder-chip-group" id="avatarSwatches"></div>
+      <label>Your color in the feed</label>
+      <div class="theme-swatches" id="tagColorSwatches"></div>
+      </div>
+    </details>
+    <details class="fold" data-fold="Units and bodyweight"${state.openFolds['Units and bodyweight'] ? ' open' : ''}>
+      <summary>Units and bodyweight</summary>
+      <div class="fold-body">
       <div class="row">
         <div><label>Units</label><select id="setUnits"><option value="lb" ${s.units==='lb'?'selected':''}>lb</option><option value="kg" ${s.units==='kg'?'selected':''}>kg</option></select></div>
         <div><label>Bodyweight</label><input id="setBw" type="number" value="${s.bodyweight}"></div>
       </div>
-    </div>
-    <div class="card">
-      <h3>Periodization</h3>
+      </div>
+    </details>
+    <details class="fold" data-fold="Deload and test weeks"${state.openFolds['Deload and test weeks'] ? ' open' : ''}>
+      <summary>Deload and test weeks</summary>
+      <div class="fold-body">
       <div class="row">
         <div><label>Deload every N weeks</label><input id="setDeload" type="number" min="2" value="${cycle.deloadEvery}"></div>
         <div><label>Peak/test week every N weeks (0 = off)</label><input id="setPeak" type="number" min="0" value="${cycle.peakEvery}"></div>
       </div>
       <p class="helper-text">Deload weeks automatically lighten load and volume; peak weeks suggest a heavier, low-rep top set to re-test your working max.</p>
-    </div>
-    <div class="card">
-      <h3>Token economy</h3>
+      </div>
+    </details>
+    <details class="fold" data-fold="Tokens"${state.openFolds['Tokens'] ? ' open' : ''}>
+      <summary>Tokens</summary>
+      <div class="fold-body">
       <div class="row">
         <div><label>Tokens per workout</label><input id="setTokensWorkout" type="number" min="0" value="${s.tokensPerWorkout}"></div>
         <div><label>Bonus tokens per PR</label><input id="setTokensPR" type="number" min="0" value="${s.tokensPerPR}"></div>
       </div>
       <p class="helper-text">Shared rate for everyone in the household — changing it here changes it for both of you.</p>
-    </div>
-    <div class="card">
-      <h3>Barbell & plates</h3>
+      </div>
+    </details>
+    <details class="fold" data-fold="Barbell, plates and sounds"${state.openFolds['Barbell, plates and sounds'] ? ' open' : ''}>
+      <summary>Barbell, plates and sounds</summary>
+      <div class="fold-body">
       <div class="row">
         <div><label>Bar weight (${s.units})</label><input id="setBar" type="number" value="${s.barWeight}"></div>
         <div><label>Plates you own (comma separated, ${s.units})</label><input id="setPlates" value="${s.availablePlates.join(', ')}"></div>
@@ -3565,9 +2976,11 @@ function renderSettingsTab() {
         <div><label>Rest timer sound</label><select id="setRestSound"><option value="true" ${s.restTimerSound?'selected':''}>On</option><option value="false" ${!s.restTimerSound?'selected':''}>Off</option></select></div>
         <div><label>Sound effects (gifts, PRs, jackpots)</label><select id="setSoundEffects"><option value="false" ${!s.soundEffects?'selected':''}>Off</option><option value="true" ${s.soundEffects?'selected':''}>On</option></select></div>
       </div>
-    </div>
-    <div class="card">
-      <h3>AI assist</h3>
+      </div>
+    </details>
+    <details class="fold" data-fold="AI assist"${state.openFolds['AI assist'] ? ' open' : ''}>
+      <summary>AI assist</summary>
+      <div class="fold-body">
       <p class="helper-text">Used for exercise suggestions, form/mind-muscle cues, plan review, and the AI plan builder. <strong>This key stays only on this device</strong> — it is never synced, never written into your shared Gist, and never shared with other profiles or devices. That's intentional: GitHub scans gist content (even "secret" ones) for exposed API keys and Google auto-revokes anything it finds, so a key stored inside synced data will always eventually get killed. Each person/device needs to enter their own free key. Calls go directly from the browser to Google's API — nothing passes through any server of mine. Get a free key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.</p>
       <p class="helper-text" style="color:var(--amber);"><strong>Never paste this key anywhere else</strong> — not into a code file, a GitHub issue, a commit, or a gist (public or secret). Only ever paste it here.</p>
       <div class="row">
@@ -3576,9 +2989,11 @@ function renderSettingsTab() {
       </div>
       <button class="btn btn-sm" id="testAiBtn" style="margin-top:8px;">Test connection</button>
       <div id="aiTestResult"></div>
-    </div>
-    <div class="card">
-      <h3>Cross-device sync (GitHub)</h3>
+      </div>
+    </details>
+    <details class="fold" data-fold="Sync between devices"${state.openFolds['Sync between devices'] ? ' open' : ''}>
+      <summary>Sync between devices</summary>
+      <div class="fold-body">
       <p class="helper-text">Stores your plan and logs in a private Gist on your GitHub account. Any device with the same token stays in sync automatically — never your API keys. Create a token at
         <a href="https://github.com/settings/tokens/new?description=Iron%20Log%20sync&scopes=gist" target="_blank" rel="noopener">github.com/settings/tokens/new</a>
         — check only the <strong>gist</strong> scope, set an expiration you're comfortable with, generate, and paste it below.</p>
@@ -3590,35 +3005,46 @@ function renderSettingsTab() {
         <button class="btn btn-sm" id="pushNowBtn">Push now</button>
       </div>
       <p class="helper-text" id="syncStatus">${s.githubLastSync ? `Last synced: ${new Date(s.githubLastSync).toLocaleString()}` : 'Not synced yet.'}</p>
-    </div>
-    <div class="card">
-      <h3>Backup</h3>
+      </div>
+    </details>
+    <details class="fold" data-fold="Backup"${state.openFolds['Backup'] ? ' open' : ''}>
+      <summary>Backup</summary>
+      <div class="fold-body">
       <div class="row">
         <button class="btn" id="exportBtn">Export this profile (.json)</button>
         <button class="btn" id="importBtn">Import a profile</button>
         <input type="file" id="importFile" accept="application/json" style="display:none;">
       </div>
       <p class="helper-text">Exports only your currently active profile (${Profiles.activeName() || 'none selected'}). Importing adds it as a new profile rather than overwriting — handy for moving a profile to a fresh browser.</p>
-    </div>
-    <div class="card">
-      <h3>App updates</h3>
+      </div>
+    </details>
+    <details class="fold" data-fold="App updates"${state.openFolds['App updates'] ? ' open' : ''}>
+      <summary>App updates</summary>
+      <div class="fold-body">
       <p class="helper-text">The app checks for updates automatically, but iPhone's home-screen apps can be slow to notice new versions. If something feels out of date, tap this — no need to delete and re-add the app.</p>
       <button class="btn btn-sm" id="forceRefreshBtn">Check for updates now</button>
-    </div>
-    <div class="card">
-      <h3>Emergency restore</h3>
+      </div>
+    </details>
+    <details class="fold" data-fold="Emergency restore"${state.openFolds['Emergency restore'] ? ' open' : ''}>
+      <summary>Emergency restore</summary>
+      <div class="fold-body">
       <p class="helper-text">If sync data was ever accidentally overwritten: go to your Gist on github.com → click the <strong>Revisions</strong> tab → find the version from before the overwrite → open the file → copy its full contents → paste below.</p>
       <textarea id="restoreTextarea" rows="4" placeholder="Paste the raw JSON from a gist revision here…"></textarea>
       <button class="btn btn-sm" id="restoreBtn" style="margin-top:8px;">Restore from pasted data</button>
-    </div>
-    <div class="card">
-      <h3>Danger zone</h3>
+      </div>
+    </details>
+    <details class="fold" data-fold="Danger zone"${state.openFolds['Danger zone'] ? ' open' : ''}>
+      <summary>Danger zone</summary>
+      <div class="fold-body">
       <button class="btn btn-danger" id="wipeBtn">Erase all profiles &amp; data on this device</button>
-    </div>
+      </div>
+    </details>
     <div style="text-align:center;padding:20px 0;">
       <span id="secretCoinBtn" class="secret-coin-dot" title=""></span>
     </div>
   `;
+
+  $all('.fold', panel).forEach(d => d.addEventListener('toggle', () => { state.openFolds[d.dataset.fold] = d.open; }));
 
   $('#secretCoinBtn').onclick = () => {
     Storage.addTokens(10, 'Found a secret');
@@ -3631,14 +3057,14 @@ function renderSettingsTab() {
   const save = (mut) => { const cur = Storage.getSettings(); mut(cur); Storage.saveSettings(cur); toast('Saved.'); };
 
   const MODE_OPTIONS = [
-    { key: 'light', label: '☀️ Light' },
-    { key: 'dark', label: '🌑 Dark' },
-    { key: 'night', label: '⚫ Night' }
+    { key: 'light', label: 'Light' },
+    { key: 'dark', label: 'Dark' },
+    { key: 'night', label: 'Night' }
   ];
   const modeWrap = $('#modeToggleRow');
   MODE_OPTIONS.forEach(m => {
     const btn = document.createElement('button');
-    btn.className = 'btn btn-sm mode-toggle-btn' + ((s.mode || 'dark') === m.key ? ' active' : '');
+    btn.className = (s.mode || 'dark') === m.key ? 'active' : '';
     btn.textContent = m.label;
     btn.onclick = () => {
       Storage.saveSettings({ mode: m.key });
@@ -3649,24 +3075,7 @@ function renderSettingsTab() {
     modeWrap.appendChild(btn);
   });
 
-  const styleWrap = $('#settingsStyleSwatches');
-  if (styleWrap) {
-    const swatchColors = { iron: '#4C8DFF', pink: '#F0559C', sunset: '#FF6B4A', neon: '#B14CFF', forest: '#5EBF63', holiday: '#E0483F', winter: '#6FC3E8', sabrina: '#C81F3C', taylor: '#C9A227' };
-    STYLES.forEach(t => {
-      const sw = document.createElement('div');
-      sw.className = 'theme-swatch' + ((s.style || 'iron') === t ? ' active' : '');
-      sw.style.background = swatchColors[t];
-      sw.title = t.charAt(0).toUpperCase() + t.slice(1);
-      sw.onclick = () => {
-        const tried = [...new Set([...(s.stylesTried || []), t])];
-        Storage.saveSettings({ style: t, stylesTried: tried });
-        applyTheme();
-        pushImmediate();
-        renderSettingsTab();
-      };
-      styleWrap.appendChild(sw);
-    });
-  }
+  renderLookPickers(renderSettingsTab);
 
   $('#setUnits').onchange = e => save(s => s.units = e.target.value);
   $('#setBw').onchange = e => save(s => s.bodyweight = Number(e.target.value) || s.bodyweight);
@@ -3691,7 +3100,7 @@ function renderSettingsTab() {
         const hint = err.message.includes('401')
           ? ' This usually means the key was revoked — check your email for a notice from Google about it being found exposed somewhere public, and generate a fresh one if so.'
           : '';
-        resultEl.innerHTML = `<p class="helper-text" style="color:var(--accent);">✗ Failed: ${escapeHtml(err.message)}${hint}</p>`;
+        resultEl.innerHTML = `<p class="helper-text" style="color:var(--danger);">✗ Failed: ${escapeHtml(err.message)}${hint}</p>`;
       }
     }
     btn.disabled = false; btn.textContent = 'Test connection';
@@ -3700,7 +3109,7 @@ function renderSettingsTab() {
   $('#setPlates').onchange = e => save(s => s.availablePlates = e.target.value.split(',').map(v => Number(v.trim())).filter(Boolean).sort((a,b)=>b-a));
   $('#setRestSound').onchange = e => save(s => s.restTimerSound = e.target.value === 'true');
   $('#setSoundEffects').onchange = e => save(s => s.soundEffects = e.target.value === 'true');
-  $('#setDeload').onchange = e => { const c = Storage.getCycle(); c.deloadEvery = Math.max(2, Number(e.target.value) || 5); Storage.saveCycle(c); renderWeekDial(); toast('Saved.'); };
+  $('#setDeload').onchange = e => { const c = Storage.getCycle(); c.deloadEvery = Math.max(2, Number(e.target.value) || 5); Storage.saveCycle(c); renderPageTitle(); toast('Saved.'); };
   $('#setPeak').onchange = e => { const c = Storage.getCycle(); c.peakEvery = Math.max(0, Number(e.target.value) || 0); Storage.saveCycle(c); toast('Saved.'); };
 
   $('#setGithubToken').onchange = async (e) => {
@@ -3803,31 +3212,25 @@ function renderSettingsTab() {
 // directly rather than imported — no external request, no extra
 // service-worker cache surface, and stroke="currentColor" means they
 // automatically pick up whichever mode/style is active with zero JS.
-const TAB_ICONS = {
-  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/>',
-  shop: '<path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
-  wellness: '<path d="M12 21s-7-4.5-9.5-9C1 8 2 4.5 5.5 4a5 5 0 0 1 6.5 3 5 5 0 0 1 6.5-3C22 4.5 23 8 21.5 12 19 16.5 12 21 12 21z"/>',
-  plan: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/>',
-  today: '<path d="M4 9v6M2 8v8M20 9v6M22 8v8M6 12h12"/><rect x="6" y="9" width="3" height="6" rx="1"/><rect x="15" y="9" width="3" height="6" rx="1"/>',
-  recovery: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/>',
-  progress: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
-  stats: '<path d="M4 20V10M12 20V4M20 20v-7"/>',
-  settings: '<path d="M4 6h10M14 12h6M4 18h10"/><circle cx="17" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>'
+const ICONS = {
+  today: '<path d="M6.5 6v12M17.5 6v12M3 9v6M21 9v6M6.5 12h11"/>',
+  plan: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  progress: '<path d="M3 17l6-6 4 4 8-8"/>',
+  together: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
+  settings: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
+  minus: '<path d="M6 12h12"/>',
+  plus: '<path d="M6 12h12M12 6v12"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  send: '<path d="M12 19V5M6 11l6-6 6 6"/>'
 };
 
-function injectTabIcons() {
-  $all('.tab-btn').forEach(btn => {
-    const icon = TAB_ICONS[btn.dataset.tab];
-    if (!icon) return;
-    const label = btn.textContent.trim();
-    btn.innerHTML = `<svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg><span>${label}</span>`;
-  });
+function icon(name) {
+  return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
-  injectTabIcons();
-  $all('.tab-btn').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
-
   $('#profileBtn').onclick = () => toggleProfilePanel();
   document.addEventListener('click', (e) => {
     const panel = $('#profilePanel');
@@ -3849,11 +3252,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     $('#profilePanel').style.display = 'block';
   }
 
+  // Show what's on this device right away; sync redraws it if anything changed.
+  const hadProfile = Storage.hasAnyProfile();
+  if (hadProfile) switchTab('today');
+
   lastAutoSyncCheck = Date.now();
   await syncNow(false);
   migrateThemeSettings();
   applyTheme();
-  if (Storage.hasAnyProfile()) { migrateExercisesToLibrary(); switchTab('home'); }
+  if (Storage.hasAnyProfile()) {
+    migrateExercisesToLibrary();
+    if (!hadProfile) switchTab('today');
+  }
 });
 
 // One-time, per-profile: links any plan exercise created before the

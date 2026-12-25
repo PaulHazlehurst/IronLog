@@ -1,60 +1,64 @@
 /* ============================================================
-   CHARTS — tiny dependency-free SVG line chart
+   CHARTS — tiny dependency-free SVG line chart and meter bar
    ============================================================ */
 
 const Charts = {
-  // points: [{x: label, y: number}]
-  line(points, { width = 560, height = 160, color = 'var(--blue)', unitLabel = '' } = {}) {
-    if (!points || points.length === 0) {
-      return `<div class="empty-state">Not enough logged sessions yet to chart a trend.</div>`;
+  // Draws a single-series trend into `el`. Drag or tap to read any point.
+  // points: [{ date: 'YYYY-MM-DD', y: number }]
+  mountLine(el, points, { unit = '', label = '' } = {}) {
+    if (points.length < 2) {
+      el.innerHTML = `<p class="empty-state">${points.length ? 'One more session and your trend line starts here.' : 'Log this exercise to start its trend.'}</p>`;
+      return;
     }
-    const pad = { top: 16, right: 16, bottom: 24, left: 40 };
-    const innerW = width - pad.left - pad.right;
-    const innerH = height - pad.top - pad.bottom;
+    const width = Math.max(280, el.clientWidth || 350), height = 190;
+    const pad = { top: 26, right: 14, bottom: 24, left: 34 };
+    const innerW = width - pad.left - pad.right, innerH = height - pad.top - pad.bottom;
     const ys = points.map(p => p.y);
-    let min = Math.min(...ys), max = Math.max(...ys);
-    if (min === max) { min -= 5; max += 5; }
-    const pad10 = (max - min) * 0.1;
-    min -= pad10; max += pad10;
+    const span = Math.max(...ys) - Math.min(...ys);
+    const step = [1, 2, 5, 10, 20, 25, 50, 100, 200].find(s => span / s <= 3) || 500;
+    const min = Math.floor((Math.min(...ys) - step * 0.2) / step) * step;
+    const max = Math.ceil((Math.max(...ys) + step * 0.2) / step) * step;
+    const X = i => pad.left + (i / (points.length - 1)) * innerW;
+    const Y = v => pad.top + innerH - ((v - min) / (max - min)) * innerH;
+    const day = d => new Date(d + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
-    const xStep = points.length > 1 ? innerW / (points.length - 1) : 0;
-    const xy = (i, y) => {
-      const x = pad.left + i * xStep;
-      const yy = pad.top + innerH - ((y - min) / (max - min)) * innerH;
-      return [x, yy];
+    let grid = '';
+    for (let v = min; v <= max; v += step) {
+      grid += `<line x1="${pad.left}" x2="${width - pad.right}" y1="${Y(v)}" y2="${Y(v)}" class="chart-grid"/>
+        <text x="${pad.left - 8}" y="${Y(v)}" text-anchor="end" dominant-baseline="central">${v}</text>`;
+    }
+    const line = points.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
+    const last = points.length - 1;
+    el.innerHTML = `
+      <svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(label)}: from ${points[0].y} ${unit} on ${day(points[0].date)} to ${points[last].y} ${unit} on ${day(points[last].date)}">
+        ${grid}
+        <path d="${line}" class="chart-line"/>
+        <text x="${pad.left}" y="${height - 4}">${day(points[0].date)}</text>
+        <text x="${width - pad.right}" y="${height - 4}" text-anchor="end">${day(points[last].date)}</text>
+        <line class="chart-cross" y1="${pad.top}" y2="${pad.top + innerH}"/>
+        <circle class="chart-dot" r="5"/>
+        <text class="chart-read" y="12"></text>
+      </svg>`;
+
+    const svg = el.firstElementChild;
+    const cross = svg.querySelector('.chart-cross'), dot = svg.querySelector('.chart-dot'), read = svg.querySelector('.chart-read');
+    const show = (i, touching) => {
+      const x = X(i);
+      cross.setAttribute('x1', x); cross.setAttribute('x2', x);
+      cross.style.opacity = touching ? 1 : 0;
+      dot.setAttribute('cx', x); dot.setAttribute('cy', Y(points[i].y));
+      read.textContent = touching ? `${points[i].y} ${unit}, ${day(points[i].date)}` : '';
+      read.setAttribute('x', Math.min(Math.max(x, pad.left + 45), width - pad.right - 45));
     };
-
-    const pathD = points.map((p, i) => {
-      const [x, y] = xy(i, p.y);
-      return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
-    }).join(' ');
-
-    const dots = points.map((p, i) => {
-      const [x, y] = xy(i, p.y);
-      const isLast = i === points.length - 1;
-      return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isLast ? 4.5 : 3}" fill="${isLast ? color : 'var(--surface)'}" stroke="${color}" stroke-width="2"/>`;
-    }).join('');
-
-    const labelEvery = Math.max(1, Math.ceil(points.length / 6));
-    const xLabels = points.map((p, i) => {
-      if (i % labelEvery !== 0 && i !== points.length - 1) return '';
-      const [x] = xy(i, p.y);
-      return `<text x="${x.toFixed(1)}" y="${height - 6}" font-size="9" fill="var(--text-dim)" text-anchor="middle">${p.x}</text>`;
-    }).join('');
-
-    const gridLines = [0, 0.5, 1].map(f => {
-      const y = pad.top + innerH * f;
-      const val = Math.round(max - (max - min) * f);
-      return `<line x1="${pad.left}" y1="${y}" x2="${width - pad.right}" y2="${y}" stroke="var(--border)" stroke-width="1"/>
-              <text x="${pad.left - 6}" y="${y + 3}" font-size="9" fill="var(--text-dim)" text-anchor="end">${val}${unitLabel}</text>`;
-    }).join('');
-
-    return `<svg viewBox="0 0 ${width} ${height}" style="width:100%;height:auto;">
-      ${gridLines}
-      <path d="${pathD}" fill="none" stroke="${color}" stroke-width="2.5"/>
-      ${dots}
-      ${xLabels}
-    </svg>`;
+    const move = (e) => {
+      const box = svg.getBoundingClientRect();
+      const x = ((e.clientX - box.left) / box.width) * width;
+      show(Math.min(last, Math.max(0, Math.round(((x - pad.left) / innerW) * last))), true);
+    };
+    svg.addEventListener('pointerdown', move);
+    svg.addEventListener('pointermove', move);
+    svg.addEventListener('pointerleave', () => show(last, false));
+    show(last, false);
   },
 
   // simple horizontal bar for volume landmarks

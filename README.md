@@ -1,5 +1,33 @@
 # Iron Log — personal workout hub
 
+## Redesign: four places instead of nine tabs, and one screen for logging
+
+**Navigation** — the bottom bar is now Today, Plan, Progress and
+Together, and it always fits on screen. Strength and Recovery moved
+inside Progress; Rewards (shop, tokens, blackjack) and Habits (water,
+reading, study, cardio) moved inside Together. Settings, themes, fonts
+and avatars are behind your avatar in the top corner. The app opens on
+Today.
+
+**Logging** — there used to be two ways to log (the long Today page and
+Workout Mode) with separate drafts. Now there's one full-screen logger:
+one exercise at a time, big plus/minus steppers for weight and reps, and
+a single "Log set" button. Logging a set starts the rest timer and
+carries the weight you actually used into the next sets. Drafts save as
+you go. Finishing early can save only the sets you ticked, or everything
+at the target numbers.
+
+**The bar** — barbell lifts draw the loaded bar in competition plate
+colors, from the plates you own in Settings. It lives in
+`js/barbell.js`; Today and the logger live in `js/logger.js`.
+
+**Look** — the default style no longer has an accent hue, so the plates
+and status colors are the only color on screen. All the other styles,
+modes and fonts still work. The Archivo font (SIL Open Font License) is
+bundled in `fonts/`, so it also works offline.
+
+**Also fixed** — bodyweight sets (vacation mode) can be saved at weight 0.
+
 ## Fixed: no way to select advanced sets when creating an exercise
 
 Real gap — advanced sets only ever existed as a manual, one-off "+ Add

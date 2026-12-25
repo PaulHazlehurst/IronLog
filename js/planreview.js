@@ -98,7 +98,7 @@ const PlanReview = {
   renderHTML(findings) {
     const section = (title, items, emptyMsg) => `
       <div style="margin-bottom:14px;">
-        <div style="font-family:var(--font-display);text-transform:uppercase;font-size:12px;color:var(--text-dim);margin-bottom:6px;letter-spacing:0.04em;">${title}</div>
+        <strong style="display:block;margin-bottom:4px;">${title}</strong>
         ${items.length
           ? `<ul style="margin:0;padding-left:18px;font-size:13px;">${items.map(i => `<li style="margin-bottom:4px;">${i}</li>`).join('')}</ul>`
           : `<div class="helper-text">${emptyMsg}</div>`}
