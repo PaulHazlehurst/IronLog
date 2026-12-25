@@ -1,5 +1,24 @@
 # Iron Log — personal workout hub
 
+## A color for every section
+
+Each of the five tabs takes the color of a competition plate: Today is
+white (black in light mode), Plan green, Progress blue, Body yellow,
+Together red. One filled panel per screen carries it, along with the nav
+and the main button. Lists and everything else stay neutral.
+
+- **Plate gauge** — the ring in a panel is a plate seen from the front.
+  Every rim segment is real: lifts going up, days on target, muscles
+  recovered, cycle days, strength level.
+- **Exercise pictures** — lists show the equipment, and barbell lifts
+  show the plates that go on for your next target.
+- **Workout done** — loads one plate for each exercise you finished.
+- **Accent styles** — picking one (Pink, Forest and so on) still replaces
+  all the section colors. A few were darkened so text on them is readable.
+
+For changes: section colors are the `--sec` tokens in `css/style.css`, and
+anything inside `.hero` picks up matching text and button colors by itself.
+
 ## One exercise list, one history, and an exact target for every set
 
 **Fixed: Monday's numbers not showing up on Tuesday** — history was only

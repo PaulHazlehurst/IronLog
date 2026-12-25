@@ -127,9 +127,10 @@ function renderTodayTab() {
   if (ctx.items.length === 0) {
     panel.innerHTML = `
       ${weekStripHTML(ctx.logs)}
-      <div class="rest-day">
+      <div class="rest-day hero">
         <h2>Rest day</h2>
         <p>Nothing is planned for today.</p>
+        ${Barbell.svg([], ctx.settings.units)}
         <button class="btn" id="goPlanBtn">Open plan</button>
       </div>
       <button class="link-row" id="todayOptionsBtn"><span>Trained anyway?</span></button>`;
@@ -151,12 +152,12 @@ function renderTodayTab() {
   panel.innerHTML = `
     ${weekStripHTML(ctx.logs)}
     ${CheckIn.rowHTML()}
-    <section class="up-next">
+    <section class="up-next hero">
       <div class="up-next-head">
         <h2>${escapeHtml(next.ex.name)}</h2>
         <p>${allDone ? 'Every set is logged' : `${doneSets ? 'Up next' : 'First up'}, ${next.rows.length} set${next.rows.length === 1 ? '' : 's'}`}</p>
       </div>
-      <div class="big-weight">${next.rx.weight > 0 ? `${next.rx.weight}<small>${next.ex.unit}${oneLoad ? ` × ${next.rx.targets.map(t => t.reps).join(', ')}` : ''}</small>` : `${next.rx.reps}<small>${next.rx.targets.slice(1).map(t => `, ${t.reps}`).join('')} ${countedIn(next.ex)}</small>`}</div>
+      <div class="big-weight">${next.rx.weight > 0 ? `${next.rx.weight}<small>${next.ex.unit}${oneLoad ? ` × ${next.rx.targets.map(t => t.reps).join(', ')}` : ''}</small>` : `${next.rx.reps}<small>${countedIn(next.ex)}${next.rx.targets.length > 1 ? `, then ${next.rx.targets.slice(1).map(t => t.reps).join(', ')}` : ''}</small>`}</div>
       ${barbellBlockHTML(next.ex, next.rx.weight, ctx.settings)}
       ${allDone ? '' : overloadHTML(next, ctx.weekType, !oneLoad)}
       <button class="btn btn-primary btn-big" id="startWorkoutBtn">${allDone ? 'Finish workout' : doneSets ? 'Continue workout' : 'Start workout'}</button>
@@ -165,6 +166,7 @@ function renderTodayTab() {
     <div class="ex-list">
       ${ctx.items.map((i, idx) => `
         <button class="ex-item${i.done === i.rows.length ? ' complete' : ''}" data-idx="${idx}">
+          ${Kit.svg(i.ex, i.rx.weight, ctx.settings)}
           <span class="ex-item-main"><strong>${escapeHtml(i.ex.name)}</strong><span>${escapeHtml(i.ex.muscle)}</span></span>
           <span class="ex-item-target"><strong>${i.rx.weight > 0 ? `${i.rx.weight} ${i.ex.unit}` : 'Bodyweight'}</strong><span>${i.done ? `${i.done} of ${i.rows.length} sets` : repsLine(i.rx.targets)}</span></span>
         </button>`).join('')}
@@ -194,15 +196,17 @@ function renderTodayComplete(panel, ctx, loggedToday) {
 
   panel.innerHTML = `
     ${weekStripHTML(ctx.logs)}
-    <section class="done-hero">
+    <section class="done-hero hero">
       <h2>Workout done</h2>
       <div class="big-weight">${volume > 0 ? `${volume.toLocaleString()}<small>${units} lifted</small>` : `${sets.length}<small>sets done</small>`}</div>
       <p>${sets.length} sets across ${entries.length} exercise${entries.length === 1 ? '' : 's'}.</p>
+      ${Barbell.tally(entries.length, `One plate for each of your ${entries.length} exercises`)}
     </section>
     <div class="ex-list">
       ${entries.map(e => {
         const top = Progression.topSetOf(e);
         return `<div class="ex-item">
+          ${Kit.svg(e, top.weight, ctx.settings)}
           <span class="ex-item-main"><strong>${escapeHtml(e.name)}</strong><span>${isBest(e) ? '<b class="pb">New best</b>' : escapeHtml(e.muscle || '')}</span></span>
           <span class="ex-item-target"><strong>${top.weight > 0 ? `${top.weight} ${units}` : `${top.reps} reps`}</strong><span>${top.weight > 0 ? `top set, ${top.reps} reps` : `${e.sets.length} sets`}</span></span>
         </div>`;

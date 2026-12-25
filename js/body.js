@@ -284,13 +284,13 @@ function goalStoryHTML(t) {
 function renderFuelTab() {
   const panel = $('#panel-fuel');
   if (!Body.isComplete()) {
-    panel.innerHTML = `<div class="rest-day"><h2>First, a few numbers</h2><p>Your age, height and weight set your calorie target.</p><button class="btn btn-primary" id="fuelSetup">Add them</button></div>${Steps.sectionHTML()}`;
+    panel.innerHTML = `<div class="rest-day hero"><h2>First, a few numbers</h2><p>Your age, height and weight set your calorie target.</p><button class="btn btn-primary" id="fuelSetup">Add them</button></div>${Steps.sectionHTML()}`;
     $('#fuelSetup').onclick = () => openBodySetup({ onDone: renderActiveTab });
     Steps.wire(panel);
     return;
   }
   if (Body.age() < 18) {
-    panel.innerHTML = `<div class="rest-day"><h2>Eat enough to grow</h2><p>These equations are for adults, so there’s no calorie target here until you’re 18. Regular meals with some protein in each cover what training needs. For a plan, ask a doctor or a sports dietitian.</p></div>${Steps.sectionHTML()}`;
+    panel.innerHTML = `<div class="rest-day hero"><h2>Eat enough to grow</h2><p>These equations are for adults, so there’s no calorie target here until you’re 18. Regular meals with some protein in each cover what training needs. For a plan, ask a doctor or a sports dietitian.</p></div>${Steps.sectionHTML()}`;
     Steps.wire(panel);
     return;
   }
@@ -300,18 +300,19 @@ function renderFuelTab() {
   const onTarget = Fuel.daysOnTarget(7);
   panel.innerHTML = `
     <div class="pill-row" id="goalPick">${Object.entries(GOALS).map(([k, l]) => `<button data-v="${k}" class="builder-chip${(body.goal || 'maintain') === k ? ' selected' : ''}">${l}</button>`).join('')}</div>
-    <section class="fuel-hero">
-      <h2>Daily target</h2>
+    <section class="fuel-hero hero">
+      <div class="hero-head"><h2>Daily target</h2>
+      ${Plate.face(Array.from({ length: 7 }, (_, i) => (body.onTarget[daysAgo(6 - i)] ? 'on' : 'off')), onTarget, 'of 7 days', `${onTarget} of the last 7 days on target`)}</div>
       <div class="big-weight">${t.kcal.toLocaleString()}<small>kcal</small></div>
       <p>With at least ${t.protein} g of protein. ${t.goal === 'maintain' ? 'That holds your weight steady.' : `Maintenance is about ${t.maintenance.toLocaleString()}.`}</p>
       ${t.underweight ? '<p class="warn-text">You’re already light for your height, so this holds your weight instead of cutting it.</p>' : ''}
+      <button class="btn btn-big${ateToday ? '' : ' btn-primary'} fuel-tick" id="ateBtn" aria-pressed="${ateToday}">${ateToday ? 'Ate on target today' : 'I ate on target today'}</button>
     </section>
     ${check ? `<div class="notice"><p>${check.text}</p>${check.change ? `<button class="btn btn-sm" id="adjustBtn">${check.change > 0 ? 'Add' : 'Take off'} 150 kcal</button>` : ''}</div>`
             : '<p class="helper-text">Weigh in a few times over the next two weeks and this will correct itself to you.</p>'}
-    <div class="section-head"><h3>This week</h3><span>${onTarget} of 7 days on target</span></div>
+    <div class="section-head"><h3>Days on target</h3></div>
     <div class="week-strip">${Array.from({ length: 7 }, (_, i) => daysAgo(6 - i)).map(d => `
       <div class="week-day ${body.onTarget[d] ? 'trained' : 'rest'}${d === isoDate() ? ' is-today' : ''}" title="${shortDate(d)}: ${body.onTarget[d] ? 'on target' : 'not ticked'}"><span>${new Date(d + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'narrow' })}</span><i></i></div>`).join('')}</div>
-    <button class="btn btn-big${ateToday ? '' : ' btn-primary'} fuel-tick" id="ateBtn" aria-pressed="${ateToday}">${ateToday ? 'Ate on target today' : 'I ate on target today'}</button>
     <section class="story">${goalStoryHTML(t)}</section>
     ${Steps.sectionHTML()}
     <div class="section-head"><h3>Ask Gemini</h3></div>
@@ -360,7 +361,7 @@ function renderMeasureTab() {
   const last = pts[pts.length - 1];
   const change = pts.length > 1 ? Math.round((last.y - pts[0].y) * 10) / 10 : 0;
   panel.innerHTML = `
-    <section class="trend">
+    <section class="trend hero">
       <h2>Bodyweight</h2>
       ${last ? `<div class="big-weight">${last.y}<small>${units}</small></div><p>${pts.length > 1 ? `${change === 0 ? 'No change' : `${change > 0 ? 'Up' : 'Down'} ${Math.abs(change)} ${units}`} since ${shortDate(pts[0].date)}.` : `Weighed ${last.date === isoDate() ? 'today' : shortDate(last.date)}.`}</p>` : ''}
       <div id="weightChart"></div>

@@ -201,7 +201,8 @@ function renderLookPickers(rerender) {
   const settings = Storage.getSettings();
   const swatchWrap = $('#themeSwatches');
   if (swatchWrap) {
-    const swatchColors = { iron: 'var(--text)', pink: '#F0559C', sunset: '#FF6B4A', neon: '#B14CFF', forest: '#5EBF63', holiday: '#E0483F', winter: '#6FC3E8', sabrina: '#C81F3C', taylor: '#C9A227' };
+    const plates = ['green', 'blue', 'yellow', 'red', 'white'].map((c, i) => `var(--plate-${c}) ${i * 20}% ${i * 20 + 20}%`).join(', ');
+    const swatchColors = { iron: `conic-gradient(${plates})`, pink: '#B8346F', sunset: '#BF4226', neon: '#9238D6', forest: '#5EBF63', holiday: '#C23630', winter: '#6FC3E8', sabrina: '#C81F3C', taylor: '#C9A227' };
     STYLES.forEach(t => {
       const sw = document.createElement('div');
       sw.className = 'theme-swatch' + (settings.style === t ? ' active' : '');
@@ -335,10 +336,12 @@ function groupOf(tab) { return Object.keys(NAV_GROUPS).find(g => tab in NAV_GROU
 
 function renderNav() {
   const active = groupOf(state.activeTab);
+  // Each section wears the color of one competition plate (see SECTION COLORS in style.css).
+  document.documentElement.dataset.section = active || 'settings';
   if (active) lastTabInGroup[active] = state.activeTab;
   $('#tabNav').innerHTML = `<div class="wordmark">Iron Log</div>` + Object.entries(NAV_GROUPS).map(([key, g]) => `
     <button class="tab-btn${key === active ? ' active' : ''}" data-group="${key}" ${key === active ? 'aria-current="page"' : ''}>
-      ${icon(key)}<span>${g.label}</span>${key === 'together' && active !== key && hasUnseenPosts() ? '<i class="nav-dot" title="New activity"></i>' : ''}
+      <span class="tab-disc">${icon(key)}</span><span>${g.label}</span>${key === 'together' && active !== key && hasUnseenPosts() ? '<i class="nav-dot" title="New activity"></i>' : ''}
     </button>`).join('');
   $all('#tabNav .tab-btn').forEach(b => b.onclick = () => {
     const g = b.dataset.group;
@@ -363,6 +366,10 @@ function switchTab(tab) {
   $all('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `panel-${tab}`));
   window.scrollTo(0, 0);
   renderActiveTab();
+  // The plate in the panel rolls into place when you arrive, not on every redraw.
+  const panel = $(`#panel-${state.activeTab}`);
+  panel.classList.add('arriving');
+  setTimeout(() => panel.classList.remove('arriving'), 700);
 }
 
 function renderActiveTab() {
@@ -480,7 +487,7 @@ function resizeImageFile(file, maxWidth = 480, quality = 0.7) {
   });
 }
 
-function renderCompetitionChipsHTML(activeName) {
+function renderVersusHTML(activeName) {
   const profiles = getAllProfilesRaw();
   const names = Object.keys(profiles);
   if (names.length < 2) return '';
@@ -495,18 +502,16 @@ function renderCompetitionChipsHTML(activeName) {
   });
   const maxSessions = Math.max(...rows.map(r => r.sessionsThisMonth));
 
+  rows.sort((a, b) => b.sessionsThisMonth - a.sessionsThisMonth);
   return `
-    <div class="stat-chip stat-chip-wide">
-      <div class="stat-chip-lbl">This month</div>
-      <div class="stat-chip-competition">
-        ${rows.map(r => `<span><span class="stat-chip-dot" style="background:${r.color};"></span>${r.name === activeName ? 'You' : escapeHtml(r.name)} ${r.sessionsThisMonth}${r.sessionsThisMonth === maxSessions && maxSessions > 0 ? ' ★' : ''}</span>`).join('')}
-      </div>
-    </div>`;
+    <h2>Workouts this month</h2>
+    <div class="versus">${rows.map(r => `<div class="${r.sessionsThisMonth < maxSessions ? 'behind' : ''}">
+      <strong>${r.sessionsThisMonth}</strong><span><i style="background:${r.color}"></i>${r.name === activeName ? 'You' : escapeHtml(r.name)}</span></div>`).join('')}</div>`;
 }
 
 function renderDaysTogetherChipHTML(specialDate) {
   if (!specialDate) {
-    return `<button class="stat-chip stat-chip-action" id="setDateChip"><div class="stat-chip-lbl">+ Add a date</div></button>`;
+    return `<button class="stat-chip stat-chip-action" id="setDateChip"><div class="stat-chip-lbl">Add a date to count from</div></button>`;
   }
   const days = Math.floor((new Date(isoDate() + 'T00:00:00') - new Date(specialDate + 'T00:00:00')) / (24 * 3600 * 1000));
   return `
@@ -543,8 +548,8 @@ function renderWellnessTab() {
 function renderWaterSection(area, activeName) {
   const done = Storage.drankWaterToday();
   area.innerHTML = `
-    <div class="card">
-      <h3>Water</h3>
+    <div class="hero">
+      <h2>${done ? 'You drank enough today' : 'Had enough water today?'}</h2>
       <p class="helper-text">A day of drinks and food together comes to about 11.5 cups for women and 15.5 for men.</p>
       <button class="btn${done ? '' : ' btn-primary'}" id="waterBtn" aria-pressed="${done}" style="margin-top:14px;">${done ? 'Done for today' : 'I drank enough today'}</button>
     </div>
@@ -887,11 +892,13 @@ function renderHomeTab() {
   ];
 
   panel.innerHTML = `
-    <div class="ig-stats-strip">
+    <section class="hero">
+      ${renderVersusHTML(activeName)}
+      <div class="ig-stats-strip">
       ${renderDaysTogetherChipHTML(settings.specialDate)}
       ${jointStreak > 0 ? `<div class="stat-chip"><div class="stat-chip-num">${jointStreak}</div><div class="stat-chip-lbl">week streak</div></div>` : ''}
-      ${renderCompetitionChipsHTML(activeName)}
-    </div>
+      </div>
+    </section>
     <div id="specialDateEditArea"></div>
     <div class="ig-composer">
       <span class="post-avatar ig-composer-avatar" style="background:${settings.tagColor || 'var(--accent)'};">${avatarFor(activeName)}</span>
@@ -1312,6 +1319,12 @@ function checkForNewActivity() {
   Storage.setLastNotifiedAt(activeName, newest);
 }
 
+// ["Chest", "Back", "Triceps"] to "Chest, back and triceps"
+function sentenceList(words) {
+  const w = words.map((x, i) => (i ? x.toLowerCase() : x));
+  return escapeHtml(w.length > 1 ? `${w.slice(0, -1).join(', ')} and ${w[w.length - 1]}` : w[0] || '');
+}
+
 function renderPlanTab() {
   const plan = Storage.getPlan();
   const panel = $('#panel-plan');
@@ -1319,8 +1332,11 @@ function renderPlanTab() {
   const daySets = dayExercises.reduce((a, e) => a + Number(e.sets || 0), 0);
   const pairs = Exercises.possibleDuplicates();
   panel.innerHTML = `
-    <div class="day-tabs" id="planDayTabs"></div>
-    <div class="section-head"><h2>${state.planDay}</h2><span>${dayExercises.length ? `${dayExercises.length} exercise${dayExercises.length === 1 ? '' : 's'}, ${daySets} sets` : 'Rest day'}</span></div>
+    <section class="plan-hero hero">
+      <div class="day-tabs" id="planDayTabs"></div>
+      <h2 class="big-word">${state.planDay}</h2>
+      <p>${dayExercises.length ? `${dayExercises.length} exercise${dayExercises.length === 1 ? '' : 's'}, ${daySets} sets. ${sentenceList([...new Set(dayExercises.map(e => e.muscle))])}.` : 'Rest day'}</p>
+    </section>
     <div class="ex-list" id="planExerciseList"></div>
     <div class="btn-pair">
       <button class="btn btn-primary" id="addExerciseBtn">Add exercise</button>
@@ -1385,7 +1401,7 @@ function renderPlanTab() {
 
   const list = $('#planExerciseList');
   const save = () => { Storage.savePlan(plan); renderPlanTab(); };
-  const day = state.planDay, logs = Storage.getLogs(), ix = Exercises.index();
+  const day = state.planDay, logs = Storage.getLogs(), ix = Exercises.index(), settings = Storage.getSettings();
   const edit = ex => openExerciseSettings({ ...ex, ...(ix.get(ix.idOf(ex)) || {}) }, day, { slot: ex });
   const replace = ex => openExercisePicker(`Replace ${escapeHtml(ex.name)}`, def => openExerciseSettings(def, day, { slot: ex, replace: true }), day);
   if (dayExercises.length === 0) list.innerHTML = `<p class="empty-state">Nothing here yet. Add an exercise to train on ${state.planDay}s.</p>`;
@@ -1395,6 +1411,7 @@ function renderPlanTab() {
     const next = targetFor(ex, logs);
     row.className = 'ex-item';
     row.innerHTML = `
+      ${Kit.svg(ex, next.weight, settings)}
       <span class="ex-item-main"><strong>${escapeHtml(ex.name)}</strong><span>${escapeHtml(ex.muscle)}${also.length ? `, also ${also.join(' and ')}` : ''}</span></span>
       <span class="ex-item-target"><strong>${ex.sets} × ${ex.repLow}–${ex.repHigh}</strong><span>${next.weight > 0 ? `next ${next.weight} ${ex.unit}` : 'Bodyweight'}</span></span>`;
     row.onclick = () => {
@@ -1998,8 +2015,9 @@ function renderRecoveryTab() {
   const byNeed = [...MUSCLES].sort((a, b) => percents[a] - percents[b]);
   const resting = byNeed.filter(m => percents[m] < 100);
   $('#panel-recovery').innerHTML = `
-    <div class="headline">
-      <h2>${resting.length === 0 ? 'Everything is ready to train' : resting.length === MUSCLES.length ? 'Everything is still recovering' : `${MUSCLES.length - resting.length} of ${MUSCLES.length} muscles are ready`}</h2>
+    <div class="headline hero">
+      <div class="hero-head"><h2>${resting.length === 0 ? 'Everything is ready to train' : resting.length === MUSCLES.length ? 'Everything is still recovering' : `${MUSCLES.length - resting.length} of ${MUSCLES.length} muscles are ready`}</h2>
+      ${Plate.face(byNeed.map(m => (percents[m] >= 100 ? 'on' : percents[m] >= 50 ? 'half' : 'off')).reverse(), MUSCLES.length - resting.length, 'ready', `${MUSCLES.length - resting.length} of ${MUSCLES.length} muscles ready`)}</div>
       <p>${resting.length ? `${resting[0]} needs the most rest.` : 'No muscle group is still recovering.'}</p>
     </div>
     <div class="bodymap-wrap">${BodyMap.render(percents)}</div>
@@ -2070,7 +2088,19 @@ function renderStatsTab() {
   const plan = Storage.getPlan();
   const manual = settings.manualLifts || {};
   const panel = $('#panel-stats');
+  const ranked = Standards.allLifts().map(lift => {
+    const lifted = bestForLift(lift, plan, logs) || manual[lift] || 0;
+    const r = Standards.tierFor(lift, settings.gender, settings.bodyweight, lifted);
+    return { lift, lifted, ...r, level: TIER_ORDER.indexOf(r.tier) };
+  }).filter(r => r.lifted).sort((a, b) => b.level - a.level);
+  const top = ranked[0], steps = TIER_ORDER.length - 1;
   panel.innerHTML = `
+    ${top ? `<section class="hero">
+      <div class="hero-head"><h2>Best for your size: ${top.lift.toLowerCase() === 'ohp' ? 'overhead press' : top.lift.toLowerCase()}</h2>
+      ${Plate.face(Array.from({ length: steps }, (_, i) => (i < top.level ? 'on' : 'off')), top.level, `of ${steps}`, `Level ${top.level} of ${steps}`)}</div>
+      <div class="big-word tier-word">${top.tier}</div>
+      <p>${top.nextTier ? `${top.toNext} ${settings.units} more gets you to ${top.nextTier}.` : 'That’s the top level.'}</p>
+    </section>` : ''}
     <div id="tierCards" class="tier-list"></div>
     <button class="link-row" id="statEdit"><span>Compared with ${settings.gender === 'female' ? 'women' : 'men'} at ${settings.bodyweight} ${settings.units}. Change</span></button>
     <div class="section-head"><h3>Weekly sets per muscle</h3></div>

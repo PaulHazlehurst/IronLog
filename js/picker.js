@@ -35,7 +35,7 @@ function openExercisePicker(title, onPick, day) {
       const found = Exercises.search(query, muscle, used);
       const mine = found.filter(x => used.has(x.id)), rest = found.filter(x => !used.has(x.id));
       const row = x => `<button class="ex-item" data-id="${x.id}">
-        <span class="ex-item-main"><strong>${escapeHtml(x.name)}</strong><span>${exerciseSubtitle(x)}${x.standard ? '' : ', added by you'}${onDay.has(x.id) ? `. Already on ${day}` : ''}</span></span></button>`;
+        ${Kit.svg(x)}<span class="ex-item-main"><strong>${escapeHtml(x.name)}</strong><span>${exerciseSubtitle(x)}${x.standard ? '' : ', added by you'}${onDay.has(x.id) ? `. Already on ${day}` : ''}</span></span></button>`;
       const typed = query.trim();
       $('#exResults', body).innerHTML = `
         ${mine.length ? `<h3 class="sheet-sub">You already train</h3>${mine.map(row).join('')}` : ''}
@@ -69,7 +69,7 @@ function openExercisePicker(title, onPick, day) {
         $('#didYouMean', body).innerHTML = close3.length ? `
           <h3 class="sheet-sub">${same ? 'Already in the list' : 'Did you mean one of these?'}</h3>
           <p class="helper-text">Picking it keeps all your numbers for this exercise together.</p>
-          ${close3.map(x => `<button class="ex-item" data-id="${x.id}"><span class="ex-item-main"><strong>${escapeHtml(x.name)}</strong><span>${exerciseSubtitle(x)}</span></span></button>`).join('')}` : '';
+          ${close3.map(x => `<button class="ex-item" data-id="${x.id}">${Kit.svg(x)}<span class="ex-item-main"><strong>${escapeHtml(x.name)}</strong><span>${exerciseSubtitle(x)}</span></span></button>`).join('')}` : '';
         $all('#didYouMean [data-id]', body).forEach(b => b.onclick = () => pick(Exercises.get(b.dataset.id)));
         $('#saveDefBtn', body).textContent = same ? `Use ${same.name}` : close3.length ? 'No, add mine' : 'Add it';
         return same;
