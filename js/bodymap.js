@@ -1,72 +1,49 @@
 /* ============================================================
-   BODY MAP — simple geometric front/back silhouettes, muscles
-   colored by recovery %. Intentionally blocky/schematic (paper-
-   doll style), not an anatomical illustration.
+   BODY MAP — front and back figures, muscles colored by recovery.
+   Each figure is drawn as its right half and mirrored, so the two
+   sides always match. Simplified shapes, not an anatomy chart.
    ============================================================ */
 
 const BodyMap = {
   render(percents) {
-    const c = (m) => Recovery.colorFor(percents[m] ?? 100);
-    const grey = 'var(--surface-2)';
-    const stroke = 'var(--border)';
+    const fill = (m) => (m ? Recovery.colorFor(percents[m] ?? 100) : 'var(--body)');
+    const part = (d, m) => `<path d="${d}" fill="${fill(m)}">${m ? `<title>${m}: ${percents[m] ?? 100}%</title>` : ''}</path>`;
 
-    // Front figure (x offset 0), Back figure (x offset 150)
-    return `
-    <svg viewBox="0 0 300 320" style="width:100%;max-width:420px;height:auto;" role="img" aria-label="Front and back muscle recovery map">
-      <!-- FRONT -->
-      <g>
-        <circle cx="60" cy="24" r="16" fill="${grey}" stroke="${stroke}"/>
-        <rect x="52" y="38" width="16" height="12" fill="${grey}"/>
-        <!-- shoulders -->
-        <ellipse cx="34" cy="58" rx="13" ry="10" fill="${c('Shoulders')}" stroke="${stroke}"/>
-        <ellipse cx="86" cy="58" rx="13" ry="10" fill="${c('Shoulders')}" stroke="${stroke}"/>
-        <!-- chest -->
-        <rect x="38" y="52" width="44" height="34" rx="8" fill="${c('Chest')}" stroke="${stroke}"/>
-        <!-- torso base -->
-        <rect x="40" y="84" width="40" height="26" fill="${grey}" stroke="${stroke}"/>
-        <!-- abs -->
-        <rect x="45" y="86" width="30" height="34" rx="4" fill="${c('Abs')}" stroke="${stroke}"/>
-        <!-- biceps -->
-        <rect x="18" y="64" width="13" height="38" rx="6" fill="${c('Biceps')}" stroke="${stroke}"/>
-        <rect x="89" y="64" width="13" height="38" rx="6" fill="${c('Biceps')}" stroke="${stroke}"/>
-        <!-- forearms (untracked) -->
-        <rect x="16" y="102" width="11" height="34" rx="5" fill="${grey}" stroke="${stroke}"/>
-        <rect x="93" y="102" width="11" height="34" rx="5" fill="${grey}" stroke="${stroke}"/>
-        <!-- hips -->
-        <rect x="42" y="120" width="36" height="14" fill="${grey}" stroke="${stroke}"/>
-        <!-- quads -->
-        <rect x="42" y="134" width="16" height="46" rx="6" fill="${c('Quads')}" stroke="${stroke}"/>
-        <rect x="62" y="134" width="16" height="46" rx="6" fill="${c('Quads')}" stroke="${stroke}"/>
-        <!-- calves (front) -->
-        <rect x="43" y="182" width="14" height="34" rx="5" fill="${c('Calves')}" stroke="${stroke}"/>
-        <rect x="63" y="182" width="14" height="34" rx="5" fill="${c('Calves')}" stroke="${stroke}"/>
-        <text x="60" y="232" font-size="11" fill="var(--text-dim)" text-anchor="middle">FRONT</text>
-      </g>
-
-      <!-- BACK -->
-      <g transform="translate(150,0)">
-        <circle cx="60" cy="24" r="16" fill="${grey}" stroke="${stroke}"/>
-        <rect x="52" y="38" width="16" height="12" fill="${grey}"/>
-        <!-- traps/shoulders -->
-        <ellipse cx="34" cy="58" rx="13" ry="10" fill="${c('Shoulders')}" stroke="${stroke}"/>
-        <ellipse cx="86" cy="58" rx="13" ry="10" fill="${c('Shoulders')}" stroke="${stroke}"/>
-        <!-- back -->
-        <rect x="38" y="52" width="44" height="52" rx="8" fill="${c('Back')}" stroke="${stroke}"/>
-        <!-- triceps -->
-        <rect x="18" y="64" width="13" height="38" rx="6" fill="${c('Triceps')}" stroke="${stroke}"/>
-        <rect x="89" y="64" width="13" height="38" rx="6" fill="${c('Triceps')}" stroke="${stroke}"/>
-        <rect x="16" y="102" width="11" height="34" rx="5" fill="${grey}" stroke="${stroke}"/>
-        <rect x="93" y="102" width="11" height="34" rx="5" fill="${grey}" stroke="${stroke}"/>
-        <!-- glutes -->
-        <rect x="40" y="104" width="40" height="22" rx="8" fill="${c('Glutes')}" stroke="${stroke}"/>
-        <!-- hamstrings -->
-        <rect x="42" y="134" width="16" height="46" rx="6" fill="${c('Hamstrings')}" stroke="${stroke}"/>
-        <rect x="62" y="134" width="16" height="46" rx="6" fill="${c('Hamstrings')}" stroke="${stroke}"/>
-        <!-- calves (back) -->
-        <rect x="43" y="182" width="14" height="34" rx="5" fill="${c('Calves')}" stroke="${stroke}"/>
-        <rect x="63" y="182" width="14" height="34" rx="5" fill="${c('Calves')}" stroke="${stroke}"/>
-        <text x="60" y="232" font-size="11" fill="var(--text-dim)" text-anchor="middle">BACK</text>
-      </g>
+    // Shared outline pieces, center line at x = 0.
+    const base = [
+      'M0 6 C9 6 12 13 11.5 21 C11 29 6 34 0 34Z',                                   // head
+      'M0 32 L6 32 L7 42 L0 44Z',                                                       // neck
+      'M35.5 90 C39 91 42 95 42.5 101 L45 123 C45.5 127 41 128 40 124 L33 103 C32 98 32.5 92 35.5 90Z', // forearm
+      'M41 128 C45 127 47 131 46.5 136 C46 141 42 142 41 137Z',                       // hand
+      'M9 218 L18 218 L22 224 C22 226 20 227 18 227 L9 227Z'                            // foot
+    ];
+    const upperArm = 'M29.5 57 C34 58 37 63 38 70 L40 86 C38 90 33 90 31 86 L27 69 C26 64 27 59 29.5 57Z';
+    const shoulder = 'M17 44 C26 43 34 48 35.5 56 C36 59 33 59 30 56 C26 53 21 52 16 51Z';
+    const front = [
+      [shoulder, 'Shoulders'],
+      ['M1 48 L15 52 C21 53 26 56 26 61 C26 69 19 74 11 74 C6 74 2 72 1 70Z', 'Chest'],
+      [upperArm, 'Biceps'],
+      ['M1 74 L12 76 C14 86 13 100 10 112 L1 118Z', 'Abs'],
+      ['M14 76 L23 72 C22 84 22 94 25 108 L13 111 C15 99 16 88 14 76Z', null],
+      ['M12 113 L25 110 C28 126 27 146 21 163 C18 168 12 168 10 163 C5 146 3 131 2 121Z', 'Quads'],
+      ['M11 170 L20 170 C24 182 22 200 18 216 L10 216 C7 200 7 184 11 170Z', 'Calves']
+    ];
+    const back = [
+      [shoulder, 'Shoulders'],
+      ['M1 44 L15 52 C22 54 26 57 26 63 C26 78 21 88 13 98 L1 104Z', 'Back'],
+      [upperArm, 'Triceps'],
+      ['M15 98 L23 86 C22 94 23 98 24 103 L13 103Z', null],
+      ['M1 106 L13 105 L24.5 105 C28 114 26 126 18 129 C10 131 2 128 1 124Z', 'Glutes'],
+      ['M3 131 C11 134 20 133 26 128 C27 142 25 154 21 163 C18 168 12 168 10 163 C6 152 4 141 3 131Z', 'Hamstrings'],
+      ['M11 170 L20 170 C25 182 23 200 18 216 L10 216 C6 200 6 184 11 170Z', 'Calves']
+    ];
+    const figure = (parts, cx, label) => {
+      const half = base.map(d => part(d, null)).join('') + parts.map(([d, m]) => part(d, m)).join('');
+      return `<g transform="translate(${cx} 0)"><g>${half}</g><g transform="scale(-1 1)">${half}</g>
+        <text x="0" y="246" text-anchor="middle">${label}</text></g>`;
+    };
+    return `<svg class="bodymap" viewBox="0 0 260 252" role="img" aria-label="Front and back muscle recovery map">
+      ${figure(front, 66, 'Front')}${figure(back, 194, 'Back')}
     </svg>`;
   }
 };

@@ -44,10 +44,25 @@ const Progression = {
     return { weight: best.weight, reps: best.reps, oneRm: Progression.estimateOneRM(best.weight, best.reps) };
   },
 
+  // Deload, test and easy sessions are deliberately not a normal effort, so
+  // they never set the next target or count as a stall. Without this, the
+  // week after a deload was calculated from the lightened weights.
+  fullSessions(entries) { return (entries || []).filter(e => !e.offPlan); },
+
+  // Why a logged session wasn't a normal one, or null. Sessions saved before
+  // this was recorded are worked out from the training cycle they fell in.
+  offPlanFor(log, cycle) {
+    if ('offPlan' in log) return log.offPlan;
+    if (!cycle?.startDate || log.date < cycle.startDate) return null;
+    const type = Progression.weekType(cycle, Progression.weekNumberFor(cycle, log.date));
+    return type === 'deload' ? 'deload' : type === 'peak' ? 'test' : null;
+  },
+
   // Looks at the last 3 sessions for an exercise: if estimated 1RM hasn't
   // meaningfully improved and effort (RPE) hasn't dropped, that's a plateau.
-  detectPlateau(recentLogEntries) {
-    if (!recentLogEntries || recentLogEntries.length < 3) return null;
+  detectPlateau(logEntries) {
+    const recentLogEntries = Progression.fullSessions(logEntries);
+    if (recentLogEntries.length < 3) return null;
     const last3 = recentLogEntries.slice(-3);
     const oneRms = last3.map(e => Progression.topSetOf(e).oneRm);
     const improving = oneRms[2] > oneRms[0] * 1.01; // >1% up over 3 sessions
@@ -101,7 +116,8 @@ const Progression = {
       };
     }
 
-    const last = recentLogEntries[recentLogEntries.length - 1];
+    const full = Progression.fullSessions(recentLogEntries);
+    const last = full[full.length - 1] || recentLogEntries[recentLogEntries.length - 1];
     const workingSets = (last.sets || []).map(Progression.normalizeSetForProgression);
     const avgRpe = workingSets.length
       ? workingSets.reduce((a, s) => a + (Number(s.rpe) || 8), 0) / workingSets.length
@@ -149,6 +165,7 @@ const Progression = {
         weight: workingSets[0].weight + inc,
         reps: low,
         sets: exercise.sets,
+        raisedFrom: workingSets[0].weight,
         note: `Hit ${high} reps across the board with reps in reserve — adding ${inc}${exercise.unit} and resetting to the bottom of your rep range.`
       };
     }
@@ -162,6 +179,28 @@ const Progression = {
       sets: exercise.sets,
       note: 'Same weight — add a rep or two per set before the next jump in load.'
     };
+  },
+
+  // Eases a target for how someone feels today. level 1: a bit off, 2: rough.
+  // The sizes are a rule of thumb: enough to make the session manageable
+  // while still training every lift.
+  ease(exercise, rx, level) {
+    if (!level) return rx;
+    const inc = Progression.incrementFor(exercise);
+    const sets = Math.max(1, rx.sets - 1);
+    const base = rx.raisedFrom ?? rx.weight;
+    if (level === 1) {
+      return { ...rx, weight: base, sets, raisedFrom: undefined, label: 'Eased for today',
+        note: 'One set fewer and no weight increase. Stop with about 3 reps left. Your normal targets are back next time.' };
+    }
+    return { ...rx, weight: Math.min(base, Math.round((base * 0.9) / inc) * inc), sets, raisedFrom: undefined, label: 'Eased for today',
+      note: 'About 10% lighter and one set fewer. Stop with about 4 reps left. This session won’t lower your next targets.' };
+  },
+
+  // Puts off a planned weight increase by one session.
+  holdIncrease(exercise, rx, why) {
+    if (rx.raisedFrom === undefined) return rx;
+    return { ...rx, weight: rx.raisedFrom, reps: exercise.repHigh, raisedFrom: undefined, label: 'Holding the weight today', note: why };
   },
 
   // A standard percentage-based warm-up ramp for compound lifts, so you're

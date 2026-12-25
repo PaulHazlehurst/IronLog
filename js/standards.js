@@ -27,11 +27,6 @@ const STANDARDS = {
 };
 
 const TIER_ORDER = ['Untrained','Beginner','Novice','Intermediate','Advanced','Elite'];
-const TIER_COLORS = {
-  Untrained: '#6B7078', Beginner: '#A8703E', Novice: '#B8BCC2',
-  Intermediate: '#3E8FB0', Advanced: '#C9A15A', Elite: '#7FD8D0'
-};
-
 // Weekly working-set landmarks per muscle group, in the spirit of the
 // widely-discussed MEV/MAV/MRV framework (minimum effective, maximum
 // adaptive, maximum recoverable volume) — approximate general ranges, not
@@ -54,11 +49,11 @@ const Volume = {
   },
   classify(muscle, sets) {
     const lm = VOLUME_LANDMARKS[muscle];
-    if (!lm) return { label: 'Unknown', color: 'var(--text-dim)' };
-    if (sets < lm.mev) return { label: 'Below minimum', color: 'var(--accent)' };
-    if (sets <= lm.mav) return { label: 'In range', color: 'var(--success)' };
-    if (sets <= lm.mrv) return { label: 'High but tolerable', color: 'var(--amber)' };
-    return { label: 'Likely excessive', color: 'var(--accent)' };
+    if (!lm) return { label: 'Unknown', short: '', color: 'var(--text-dim)' };
+    if (sets < lm.mev) return { label: 'Below minimum', short: 'low', color: 'var(--text-dim)' };
+    if (sets <= lm.mav) return { label: 'In range', short: 'good', color: 'var(--success)' };
+    if (sets <= lm.mrv) return { label: 'High but tolerable', short: 'high', color: 'var(--amber)' };
+    return { label: 'Likely excessive', short: 'too much', color: 'var(--danger)' };
   }
 };
 

@@ -60,8 +60,8 @@ const Recovery = {
   colorFor(pct) {
     // red -> amber -> green as pct climbs
     if (pct >= 100) return 'var(--success)';
-    if (pct >= 70) return '#8FBF6B';
+    if (pct >= 70) return 'var(--almost)';
     if (pct >= 40) return 'var(--amber)';
-    return 'var(--accent)';
+    return 'var(--danger)';
   }
 };
