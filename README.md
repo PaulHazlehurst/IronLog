@@ -1,5 +1,36 @@
 # Iron Log — personal workout hub
 
+## Body, cycle, and a Progress screen that answers "am I getting stronger?"
+
+**Removed** — coins, the shop, blackjack and every reward. Old balances
+stay untouched in saved data, but nothing reads them. Habits still work.
+
+**Body tab** — age, height, weight, sex and goal are asked once per
+profile. *Fuel* gives a calorie and protein target (Mifflin-St Jeor, then
+corrected by your own weigh-ins), a daily "ate on target" tick, and steps.
+*Measurements* tracks bodyweight and any muscles you pick. No calorie
+target under 18, and no deficit for anyone already underweight.
+
+**Steps** — a website can't read Apple Health or Health Connect. Steps
+come from an iPhone Shortcut that writes `steps__<profile>.txt` into the
+sync Gist, from counting a walk with the screen on, or by typing them in.
+
+**Cycle** — optional, for female profiles. The first days of a period
+hold a planned weight increase for one session. How you feel ("a bit
+off", "rough") is what lowers weight and sets, because that's what the
+reviews support. Kept in `ih_private` on the device only: never synced,
+exported, posted or sent to Gemini.
+
+**Progress** — every lift is sorted into going up, holding or slipping,
+with a chart, recent sessions and next target one tap away.
+
+**Fixed** — a deload, test or easy session no longer drags down the next
+targets; saving a workout during a sync no longer loses it; renaming a
+profile no longer switches you to someone else's.
+
+Sources for the numbers are linked in the app and listed at the top of
+`js/body.js` and `js/cycle.js`.
+
 ## Redesign: four places instead of nine tabs, and one screen for logging
 
 **Navigation** — the bottom bar is now Today, Plan, Progress and

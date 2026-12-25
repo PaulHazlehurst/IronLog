@@ -93,11 +93,12 @@ function todayContext() {
   const plan = Storage.getPlan();
   const items = (exercises || []).map(ex => {
     const history = logsForExercise(ex, logs, plan);
-    const rx = Progression.nextPrescription(ex, history, weekType);
+    const rx = CheckIn.adjust(ex, history, weekType);
     const rows = draftRowsFor(ex, rx);
     return { ex, history, rx, rows, done: rows.filter(r => r.done).length };
   });
-  return { today, templateDay, isVacation, weekType, logs, plan, items, settings: Storage.getSettings() };
+  const lightened = CheckIn.level() ? 'easy' : weekType === 'deload' ? 'deload' : weekType === 'peak' ? 'test' : null;
+  return { today, templateDay, isVacation, weekType, offPlan: lightened, logs, plan, items, settings: Storage.getSettings() };
 }
 
 function setVolume(s) {
@@ -148,6 +149,7 @@ function renderTodayTab() {
 
   panel.innerHTML = `
     ${weekStripHTML(ctx.logs)}
+    ${CheckIn.rowHTML()}
     <section class="up-next">
       <div class="up-next-head">
         <h2>${escapeHtml(next.ex.name)}</h2>
@@ -167,6 +169,7 @@ function renderTodayTab() {
     </div>
     <button class="link-row" id="todayOptionsBtn"><span>Change today’s plan</span></button>
   `;
+  CheckIn.wire(panel);
   $('#startWorkoutBtn').onclick = () => { enterWorkoutMode(ctx, nextIdx); if (allDone) openFinishSheet(); };
   $all('.ex-item', panel).forEach(b => b.onclick = () => enterWorkoutMode(ctx, Number(b.dataset.idx)));
   $('#todayOptionsBtn').onclick = () => openTodayOptions(ctx, wasReshuffled);
@@ -237,6 +240,11 @@ function openTodayOptions(ctx, wasReshuffled) {
       renderTodayTab();
     }]);
   }
+  if (ctx.items.length && !Cycle.isOn()) {
+    options.push(CheckIn.level()
+      ? ['Go back to normal targets', 'Drops today’s lighter version', () => { CheckIn.set(0); renderTodayTab(); }]
+      : ['Go lighter today', 'Tired, sore or run down? Less weight and fewer sets, just for today', () => { CheckIn.set(2); renderTodayTab(); }]);
+  }
   options.push(['Log something else', 'Describe a class, a run or a different session', () => openAdHocWorkoutModal(ctx.settings)]);
   if (wasReshuffled) options.push(['Undo this week’s changes', 'Puts every session back on its usual day', () => { Scheduler.resetWeek(ctx.today); renderTodayTab(); }]);
   openActionSheet('Change today’s plan', options);
@@ -272,9 +280,9 @@ function findIncompleteExercise(exercises, getSetsForExercise) {
   return null;
 }
 
-function finalizeSession(templateDay, exercises, logs, getSetsForExercise, chirp) {
+function finalizeSession(templateDay, exercises, logs, getSetsForExercise, chirp, offPlan = null) {
   const plan = Storage.getPlan();
-  const entry = { date: isoDate(), day: templateDay, exercises: [] };
+  const entry = { date: isoDate(), day: templateDay, offPlan, exercises: [] };
   let prCount = 0;
   exercises.forEach(ex => {
     const sets = getSetsForExercise(ex.id) || [];
@@ -287,9 +295,6 @@ function finalizeSession(templateDay, exercises, logs, getSetsForExercise, chirp
   const { name: activeName } = Profiles.getActive();
   const settings = Storage.getSettings();
 
-  const tokensEarned = (settings.tokensPerWorkout || 10) + prCount * (settings.tokensPerPR || 15);
-  Storage.addTokens(tokensEarned, `Completed ${templateDay}'s workout${prCount > 0 ? ` + ${prCount} PR${prCount > 1 ? 's' : ''}` : ''}`);
-
   const prLine = prCount > 0 ? ` (${prCount} new PR${prCount > 1 ? 's' : ''} 🎉)` : '';
   const chirpLine = chirp && chirp.trim() ? ` — "${chirp.trim()}"` : '';
   Storage.addPost({
@@ -299,11 +304,11 @@ function finalizeSession(templateDay, exercises, logs, getSetsForExercise, chirp
     text: `completed ${templateDay}'s workout${prLine}${chirpLine}`
   });
   toast(prCount > 0
-    ? `Session saved. <span class="pr-toast-badge">${prCount} New PR${prCount > 1 ? 's' : ''}!</span> +${tokensEarned} <span class="coin-badge" style="width:13px;height:13px;"></span>`
-    : `Session saved. +${tokensEarned} <span class="coin-badge" style="width:13px;height:13px;"></span> Your next targets will update from this.`);
+    ? `Session saved. <span class="pr-toast-badge">${prCount} New PR${prCount > 1 ? 's' : ''}!</span>`
+    : `Session saved. Your next targets will update from this.`);
   if (prCount > 0) { fireConfetti(); playChime('pr'); }
   pushImmediate();
-  return { prCount, tokensEarned };
+  return { prCount };
 }
 
 /* ---------------- LOGGER ---------------- */
@@ -379,7 +384,7 @@ function renderLogger() {
       <button class="text-btn" id="wmAddSetBtn">Add a set</button>
       <div class="logger-notes">
         ${ramp.length ? `<p><strong>Warm up</strong> ${ramp.map(r => `${r.weight} × ${r.reps}`).join(', ')}</p>` : ''}
-        <p><strong>${weekType === 'deload' ? 'Deload week' : weekType === 'peak' ? 'Test week' : 'Why this target'}</strong> ${rx.note}</p>
+        <p><strong>${rx.label ? rx.label : weekType === 'deload' ? 'Deload week' : weekType === 'peak' ? 'Test week' : 'Why this target'}</strong> ${rx.note}</p>
         ${plateau ? `<p class="warn"><strong>Plateau</strong> ${plateau} <button class="text-btn" id="wmSwapBtn">Suggest a swap</button></p>` : ''}
         <div id="wmCue"></div>
       </div>
@@ -582,7 +587,7 @@ function openFinishSheet() {
         toast(`${escapeHtml(incomplete)} is missing a weight or reps.`);
         return;
       }
-      finalizeSession(templateDay, exercises, logs, id => setsFor[id], $('#finishNote', body).value);
+      finalizeSession(templateDay, exercises, logs, id => setsFor[id], $('#finishNote', body).value, workoutMode.ctx.offPlan);
       todaySetsCache = {};
       Storage.clearTodayDraft();
       logAnotherToday = false;

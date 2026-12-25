@@ -96,6 +96,45 @@ const AI = {
     return text.trim();
   },
 
+  // Asks a general question with Google Search switched on, so the answer can
+  // use current research and comes back with its sources. Falls back to a
+  // plain answer if this key can't use search. Only ever send general
+  // questions here, never anything about the person asking.
+  async askResearch(question) {
+    if (!AI.isConfigured()) return { ok: false, message: 'Turn on AI in Settings and add a Gemini key to ask this.' };
+    const s = Storage.getSettings();
+    const prompt = `${question}\n\nUse peer-reviewed research, preferring systematic reviews and meta-analyses, and name the authors and year. Say plainly where the evidence is weak or mixed. Do not give medical advice. Answer in under 130 words of plain text with no markdown.`;
+    try {
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': s.aiApiKey },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }] })
+      });
+      if (res.ok) {
+        const c = (await res.json())?.candidates?.[0];
+        const text = (c?.content?.parts || []).map(p => p.text || '').join('').trim();
+        const meta = c?.groundingMetadata || {};
+        const sources = (meta.groundingChunks || []).map(g => g.web).filter(w => w && /^https:\/\//.test(w.uri));
+        if (text) return { ok: true, text, sources, searchHtml: meta.searchEntryPoint?.renderedContent || '' };
+      }
+      return { ok: true, text: await AI.callGemini(prompt), sources: [], searchHtml: '' };
+    } catch (e) {
+      console.error(e);
+      return { ok: false, message: 'Gemini didn’t answer. Try again in a moment.' };
+    }
+  },
+
+  async mealIdeas(kcal, protein, likes) {
+    if (!AI.isConfigured()) return { ok: false, message: 'Turn on AI in Settings and add a Gemini key to get meal ideas.' };
+    try {
+      const text = await AI.callGemini(`Suggest one simple day of eating of about ${kcal} kcal with at least ${protein} g of protein, mostly minimally processed food.${likes ? ` Preferences: ${likes}.` : ''} Give breakfast, lunch, dinner and one or two snacks, one line each with rough kcal and protein. Plain text, no markdown, no introduction.`);
+      return { ok: true, text, sources: [], searchHtml: '' };
+    } catch (e) {
+      console.error(e);
+      return { ok: false, message: 'Gemini didn’t answer. Try again in a moment.' };
+    }
+  },
+
   async mindMuscleCue(exerciseName, muscle) {
     if (!AI.isConfigured()) {
       const pool = FALLBACK_TIPS[muscle] || ['Slow down the rep, focus on the target muscle, and keep tension on it through the full range of motion.'];
@@ -213,19 +252,18 @@ Respond with ONLY valid JSON, no markdown fences: {"exercises":[{"name":"Exercis
 
   async evaluateStudyRecall(subject, minutes, recallText) {
     if (!AI.isConfigured()) {
-      return { ok: false, message: 'Turn on AI in Settings and add a Gemini key for a recall bonus.' };
+      return { ok: false, message: 'Turn on AI in Settings and add a Gemini key to get feedback.' };
     }
-    if (!recallText || !recallText.trim()) return { ok: true, score: 0, feedback: '' };
-    const prompt = `A student studied "${subject}" for ${minutes} minutes. Here is what they say they recall/learned:\n\n"${recallText.trim()}"\n\nRate the accuracy, specificity, and depth of this recall on a scale from 0 to 50 (50 = detailed and clearly demonstrates real understanding of the subject; 0 = empty, vague, generic, or shows no real engagement with the material — be honest, don't inflate the score). Respond with ONLY valid JSON, no markdown fences: {"score": <integer 0-50>, "feedback": "1-2 plain-language sentences explaining WHY it got this score — name something specific they got right or wrong/missed, not just encouragement"}`;
+    if (!recallText || !recallText.trim()) return { ok: true, feedback: '' };
+    const prompt = `A student studied "${subject}" for ${minutes} minutes. Here is what they say they recall/learned:\n\n"${recallText.trim()}"\n\nCheck how accurate and specific this recall is. Be honest and do not flatter. Respond with ONLY valid JSON, no markdown fences: {"feedback": "1-2 plain-language sentences naming something specific they got right and something wrong or missing"}`;
     try {
       const text = await AI.callGemini(prompt);
       const cleaned = text.replace(/```json|```/g, '').trim();
       const parsed = JSON.parse(cleaned);
-      const score = Math.max(0, Math.min(50, Math.round(Number(parsed.score) || 0)));
-      return { ok: true, score, feedback: String(parsed.feedback || '').slice(0, 200) };
+      return { ok: true, feedback: String(parsed.feedback || '').slice(0, 200) };
     } catch (e) {
       console.error(e);
-      return { ok: false, message: 'AI evaluation failed — logged without the recall bonus.' };
+      return { ok: false, message: 'The AI feedback didn’t come through.' };
     }
   },
 

@@ -19,6 +19,7 @@ const DB = {
   PROFILES: 'ih_profiles',        // { [name]: { plan, logs, cycle, weekOverrides, settings } }
   SHARED: 'ih_shared',            // { posts, specialDate } — synced, household-wide. NEVER put secrets/API keys in here.
   DEVICE: 'ih_device',            // { githubToken, githubGistId, githubLastSync, activeProfile } — local only
+  PRIVATE: 'ih_private',          // { [profileName]: { cycle, feel } } — menstrual cycle and daily check-in. Local only: never synced, exported or posted, because the synced Gist is readable by the whole household.
   TODAY_DRAFT: 'ih_today_draft',  // { profileName, date, cache } — in-progress, unsaved set entries. Local only, never synced — purely so a page reload doesn't lose what you've typed before hitting Save.
   // legacy pre-profile keys, read once for migration then left alone
   LEGACY_PLAN: 'ih_plan', LEGACY_LOGS: 'ih_logs', LEGACY_SETTINGS: 'ih_settings',
@@ -96,10 +97,24 @@ function emptyPlan() { return { days: Object.fromEntries(DAYS.map(d => [d, []]))
 const TAG_COLORS = ['#4C8DFF', '#F0559C', '#2FD4C0', '#FFA94D', '#8B7CF6', '#4ADE80'];
 function defaultProfileSettings() {
   return {
-    units: 'lb', bodyweight: 180, gender: 'male',
+    units: 'lb', bodyweight: 180, gender: 'male', heightCm: null, age: null, ageSetOn: null,
     barWeight: 45, availablePlates: [45, 35, 25, 10, 5, 2.5],
     restTimerSound: true, manualLifts: {}, mode: 'dark', style: 'iron', tagColor: null, fontStyle: 'modern',
     ambientEffect: 'none', stylesTried: ['iron'], avatarEmoji: null, soundEffects: false
+  };
+}
+// Each value keeps the unit it was entered in, so switching units later
+// converts history correctly instead of relabelling it.
+function defaultBody() {
+  return {
+    goal: null,                          // 'build' | 'lose' | 'maintain'
+    weighIns: [],                        // [{ date, v, u: 'lb' | 'kg' }]
+    tracked: ['Waist', 'Upper arm'],     // measurement sites being followed
+    measures: {},                        // { [site]: [{ date, v, u: 'in' | 'cm' }] }
+    steps: {},                           // { 'YYYY-MM-DD': { n, src: 'phone' | 'manual' } }
+    stepGoal: 7000,
+    onTarget: {},                        // { 'YYYY-MM-DD': true } days eaten on target
+    kcalAdjust: 0, kcalAdjustedOn: null  // correction applied from the weigh-in trend
   };
 }
 function defaultProfile() {
@@ -110,16 +125,12 @@ function defaultProfile() {
     weekOverrides: {},
     vacationOverrides: {}, // { 'YYYY-MM-DD': [bodyweight substitute exercises] } — a one-day-only swap, plan is untouched
     settings: defaultProfileSettings(),
-    tokens: 0,
-    tokenLog: [],
-    shop: [],
-    spinTokens: 1,
-    lastFreeSpinGrantDate: null,
+    body: defaultBody(),
     exerciseLibrary: [], // [{id, name, muscle, equipment, type, lowerBody, createdAt}]
     wellness: {
       waterLog: {},      // { 'YYYY-MM-DD': true }
       library: [],       // [{id, title, author, totalPages, pagesRead, addedAt}]
-      studyLog: [],       // [{id, subject, minutes, recallText, bonus, date, createdAt}]
+      studyLog: [],       // [{id, subject, minutes, recallText, feedback, date, createdAt}]
       cardioLog: []       // [{id, type, minutes, date, createdAt}]
     }
   };
@@ -139,11 +150,11 @@ const BODYWEIGHT_SUBSTITUTES = {
   Abs: { name: 'Plank (hold, seconds) / bicycle crunches', repLow: 12, repHigh: 20 }
 };
 const EQUIPMENT_TYPES = ['Machine', 'Free Weight', 'Bodyweight', 'Cable', 'Band', 'Other'];
-function defaultShared() { return { posts: [], specialDate: null, tokensPerWorkout: 12, tokensPerPR: 2, deletedProfiles: [], keepsakes: [] }; }
+function defaultShared() { return { posts: [], specialDate: null, deletedProfiles: [], keepsakes: [] }; }
 function defaultDevice() { return { githubToken: '', githubGistId: '', githubLastSync: null, activeProfile: '', lastSeenPostsAtByProfile: {}, lastNotifiedAtByProfile: {}, aiProvider: 'gemini', aiApiKey: '', aiEnabled: false }; }
 
-const PROFILE_SETTING_KEYS = ['units', 'bodyweight', 'gender', 'barWeight', 'availablePlates', 'restTimerSound', 'manualLifts', 'mode', 'style', 'tagColor', 'fontStyle', 'ambientEffect', 'stylesTried', 'avatarEmoji', 'theme', 'soundEffects'];
-const SHARED_SETTING_KEYS = ['specialDate', 'tokensPerWorkout', 'tokensPerPR'];
+const PROFILE_SETTING_KEYS = ['units', 'bodyweight', 'gender', 'heightCm', 'age', 'ageSetOn', 'barWeight', 'availablePlates', 'restTimerSound', 'manualLifts', 'mode', 'style', 'tagColor', 'fontStyle', 'ambientEffect', 'stylesTried', 'avatarEmoji', 'theme', 'soundEffects'];
+const SHARED_SETTING_KEYS = ['specialDate'];
 const DEVICE_SETTING_KEYS = ['githubToken', 'githubGistId', 'githubLastSync', 'aiProvider', 'aiApiKey', 'aiEnabled'];
 
 /* ---------------- PROFILE MANAGEMENT ---------------- */
@@ -220,13 +231,17 @@ const Profiles = {
     if (!newName || oldName === newName) return false;
     const profiles = getAllProfilesRaw();
     if (!profiles[oldName] || profiles[newName]) return false;
+    // Asked before the old name goes, or the app would fall back to whoever is first.
+    const wasActive = Profiles.activeName() === oldName;
     profiles[newName] = profiles[oldName];
     delete profiles[oldName];
     saveAllProfilesRaw(profiles);
     const shared = { ...defaultShared(), ...loadJSON(DB.SHARED, {}) };
     shared.deletedProfiles = [...new Set([...(shared.deletedProfiles || []), oldName])];
     saveJSON(DB.SHARED, shared);
-    if (Profiles.activeName() === oldName) Profiles.setActive(newName);
+    if (wasActive) Profiles.setActive(newName);
+    const priv = loadJSON(DB.PRIVATE, {});
+    if (priv[oldName]) { priv[newName] = priv[oldName]; delete priv[oldName]; saveJSON(DB.PRIVATE, priv); }
     notifyChanged();
     return true;
   },
@@ -240,6 +255,8 @@ const Profiles = {
     shared.deletedProfiles = [...new Set([...(shared.deletedProfiles || []), name])];
     saveJSON(DB.SHARED, shared);
     if (Profiles.activeName() === name) Profiles.setActive(Object.keys(profiles)[0]);
+    const priv = loadJSON(DB.PRIVATE, {});
+    if (priv[name]) { delete priv[name]; saveJSON(DB.PRIVATE, priv); }
     notifyChanged();
     return true;
   },
@@ -273,46 +290,6 @@ const Profiles = {
     saveAllProfilesRaw(profiles);
     notifyChanged();
     return true;
-  },
-
-  // Deducts from the active profile's own balance (always safe) and, for
-  // the recipient, fetches their current file fresh (if synced) and pushes
-  // only that one file back — same safety pattern as pushPlanTo, never a
-  // blind local write to someone else's data.
-  async sendTokensTo(targetName, amount) {
-    const activeName = Profiles.activeName();
-    if (activeName === targetName) return { ok: false, message: "That's your own balance." };
-    amount = Math.floor(Number(amount)) || 0;
-    if (amount < 1) return { ok: false, message: 'Enter a valid amount.' };
-    if (amount > Storage.getTokens()) return { ok: false, message: "You don't have that many tokens." };
-
-    Profiles.updateActive(p => {
-      p.tokens = (p.tokens || 0) - amount;
-      p.tokenLog = [...(p.tokenLog || []), { id: uid(), amount: -amount, reason: `Sent to ${targetName}`, createdAt: new Date().toISOString() }].slice(-100);
-    });
-
-    const device = getDeviceRaw();
-    if (device.githubToken && device.githubGistId) {
-      const freshTarget = await Sync.fetchProfileFresh(targetName);
-      const profiles = getAllProfilesRaw();
-      const base = freshTarget || profiles[targetName];
-      if (!base) return { ok: false, message: 'Could not reach that profile — try again.' };
-      base.tokens = (base.tokens || 0) + amount;
-      base.tokenLog = [...(base.tokenLog || []), { id: uid(), amount, reason: `Received from ${activeName}`, createdAt: new Date().toISOString() }].slice(-100);
-      profiles[targetName] = base;
-      saveAllProfilesRaw(profiles);
-      await Sync.pushSingleProfile(targetName);
-    } else {
-      const profiles = getAllProfilesRaw();
-      if (!profiles[targetName]) return { ok: false, message: 'Profile not found.' };
-      profiles[targetName].tokens = (profiles[targetName].tokens || 0) + amount;
-      profiles[targetName].tokenLog = [...(profiles[targetName].tokenLog || []), { id: uid(), amount, reason: `Received from ${activeName}`, createdAt: new Date().toISOString() }].slice(-100);
-      saveAllProfilesRaw(profiles);
-    }
-    notifyChanged();
-    const settings = Storage.getSettings();
-    Storage.addPost({ type: 'comment', authorProfile: activeName, authorColor: settings.tagColor, text: `sent ${amount} tokens to ${targetName} 🪙` });
-    return { ok: true };
   },
 
   getActive() {
@@ -503,17 +480,6 @@ const Storage = {
     }
   },
 
-  /* ---------------- TOKENS & SHOP ---------------- */
-  getTokens() { return Profiles.getActive().data.tokens || 0; },
-  addTokens(amount, reason) {
-    Profiles.updateActive(p => {
-      p.tokens = (p.tokens || 0) + amount;
-      p.tokenLog = [...(p.tokenLog || []), { id: uid(), amount, reason, createdAt: new Date().toISOString() }].slice(-100);
-    });
-    notifyChanged();
-  },
-  getTokenLog() { return (Profiles.getActive().data.tokenLog || []).slice().reverse(); },
-
   /* ---------------- IN-PROGRESS WORKOUT DRAFT ---------------- */
   // Device-local, never synced — purely so a page reload (closing the app,
   // browser refresh, a service-worker update) doesn't lose sets you've
@@ -529,59 +495,6 @@ const Storage = {
   },
   clearTodayDraft() {
     try { localStorage.removeItem(DB.TODAY_DRAFT); } catch (e) { /* ignore */ }
-  },
-
-  /* ---------------- ROULETTE SPIN TOKENS ---------------- */
-  // Grants today's free spin if it hasn't been claimed yet — call this
-  // whenever the Shop/Roulette area is opened so it's always current.
-  grantDailySpinIfNeeded() {
-    const data = Profiles.getActive().data;
-    const today = isoDate();
-    if (data.lastFreeSpinGrantDate === today) return;
-    Profiles.updateActive(p => {
-      p.spinTokens = (p.spinTokens || 0) + 2;
-      p.lastFreeSpinGrantDate = today;
-    });
-    notifyChanged();
-  },
-  getSpinTokens() { return Profiles.getActive().data.spinTokens || 0; },
-  useSpinToken() {
-    if (Storage.getSpinTokens() < 1) return false;
-    Profiles.updateActive(p => { p.spinTokens = Math.max(0, (p.spinTokens || 0) - 1); });
-    notifyChanged();
-    return true;
-  },
-  addBonusSpin(reason) {
-    Profiles.updateActive(p => { p.spinTokens = (p.spinTokens || 0) + 1; });
-    notifyChanged();
-  },
-
-  getShop(profileName) { return getAllProfilesRaw()[profileName]?.shop || []; },
-  saveShop(items) { Profiles.updateActive(p => p.shop = items); notifyChanged(); },
-
-  // Spends tokens from the ACTIVE profile's own balance to redeem an item
-  // from someone else's shop. Never writes to the shop owner's data — only
-  // the redeemer's balance changes, plus a Home post announcing it so the
-  // owner sees it and can follow through.
-  redeemReward(ownerProfileName, itemId) {
-    const activeName = Profiles.activeName();
-    if (ownerProfileName === activeName) return { ok: false, message: "That's your own shop." };
-    const item = Storage.getShop(ownerProfileName).find(i => i.id === itemId);
-    if (!item) return { ok: false, message: 'Item not found.' };
-    const balance = Storage.getTokens();
-    if (balance < item.cost) return { ok: false, message: `Not enough tokens — need ${item.cost - balance} more.` };
-    Profiles.updateActive(p => {
-      p.tokens = (p.tokens || 0) - item.cost;
-      p.tokenLog = [...(p.tokenLog || []), { id: uid(), amount: -item.cost, reason: `Redeemed: ${item.name}`, createdAt: new Date().toISOString() }].slice(-100);
-    });
-    const settings = Storage.getSettings();
-    Storage.addPost({
-      type: 'redemption',
-      authorProfile: activeName,
-      authorColor: settings.tagColor,
-      text: `redeemed "${item.name}" from ${ownerProfileName}'s shop for ${item.cost} tokens 🎁`
-    });
-    return { ok: true };
   },
 
   /* ---------------- EXERCISE LIBRARY ---------------- */
@@ -625,23 +538,62 @@ const Storage = {
     notifyChanged();
   },
 
+  /* ---------------- BODY ---------------- */
+  getBody() { return { ...defaultBody(), ...(Profiles.getActive().data.body || {}) }; },
+  updateBody(mutator) {
+    Profiles.updateActive(p => {
+      p.body = { ...defaultBody(), ...(p.body || {}) };
+      mutator(p.body);
+    });
+    notifyChanged();
+  },
+  // The one way bodyweight changes, so the strength tiers, the calorie
+  // target and the weigh-in history can't drift apart.
+  setBodyweight(v, date = isoDate()) {
+    const u = Storage.getSettings().units;
+    Storage.updateBody(b => {
+      b.weighIns = [...b.weighIns.filter(w => w.date !== date), { date, v, u }].sort((a, c) => a.date.localeCompare(c.date));
+    });
+    const weighIns = Storage.getBody().weighIns;
+    if (weighIns[weighIns.length - 1].date === date) Storage.saveSettings({ bodyweight: v });
+  },
+  addMeasure(site, v, u, date = isoDate()) {
+    Storage.updateBody(b => {
+      b.measures = { ...b.measures, [site]: [...(b.measures[site] || []).filter(m => m.date !== date), { date, v, u }].sort((a, c) => a.date.localeCompare(c.date)) };
+    });
+  },
+  // A total from the phone always wins: it already includes any walk that
+  // was typed in or counted here.
+  setSteps(date, n, src) {
+    Storage.updateBody(b => { b.steps = { ...b.steps, [date]: { n: Math.round(n), src } }; });
+  },
+
+  /* ---------------- PRIVATE (this device only) ---------------- */
+  getPrivate() { return loadJSON(DB.PRIVATE, {})[Profiles.activeName()] || {}; },
+  savePrivate(patch) {
+    const all = loadJSON(DB.PRIVATE, {});
+    const name = Profiles.activeName();
+    all[name] = { ...(all[name] || {}), ...patch };
+    saveJSON(DB.PRIVATE, all);
+  },
+
   /* ---------------- WELLNESS ---------------- */
   getWellness(profileName) {
     const p = getAllProfilesRaw()[profileName];
     return { waterLog: {}, library: [], studyLog: [], cardioLog: [], ...(p?.wellness || {}) };
   },
 
-  hasRedeemedWaterToday() {
+  drankWaterToday() {
     return !!Storage.getWellness(Profiles.activeName()).waterLog[isoDate()];
   },
-  redeemWater() {
-    if (Storage.hasRedeemedWaterToday()) return { ok: false, message: 'Already redeemed today.' };
+  setWaterToday(done) {
     Profiles.updateActive(p => {
       p.wellness = p.wellness || defaultProfile().wellness;
-      p.wellness.waterLog[isoDate()] = true;
+      p.wellness.waterLog = p.wellness.waterLog || {};
+      if (done) p.wellness.waterLog[isoDate()] = true;
+      else delete p.wellness.waterLog[isoDate()];
     });
-    Storage.addTokens(10, 'Drank enough water');
-    return { ok: true };
+    notifyChanged();
   },
 
   getLibrary(profileName) { return Storage.getWellness(profileName || Profiles.activeName()).library; },
@@ -658,8 +610,6 @@ const Storage = {
     Profiles.updateActive(p => { p.wellness.library = (p.wellness.library || []).filter(b => b.id !== bookId); });
     notifyChanged();
   },
-  // Only awards tokens for the NEW pages since the last recorded value —
-  // correcting a number downward doesn't claw tokens back.
   updateBookProgress(bookId, newPagesRead) {
     const book = Storage.getLibrary(Profiles.activeName()).find(b => b.id === bookId);
     if (!book) return { ok: false };
@@ -669,39 +619,34 @@ const Storage = {
       const b = p.wellness.library.find(x => x.id === bookId);
       if (b) b.pagesRead = clamped;
     });
-    if (delta > 0) Storage.addTokens(delta, `Read ${delta} page${delta === 1 ? '' : 's'} of "${book.title}"`);
-    else notifyChanged();
+    notifyChanged();
     return { ok: true, delta: Math.max(0, delta) };
   },
 
   getStudyLog() { return Storage.getWellness(Profiles.activeName()).studyLog.slice().reverse(); },
-  addStudySession(subject, minutes, recallText, bonus, feedback) {
-    const base = Math.round(minutes * 0.5);
+  addStudySession(subject, minutes, recallText, feedback) {
     Profiles.updateActive(p => {
       p.wellness = p.wellness || defaultProfile().wellness;
       p.wellness.studyLog = [...(p.wellness.studyLog || []), {
-        id: uid(), subject, minutes, recallText: recallText || '', bonus: bonus || 0, feedback: feedback || '', date: isoDate(), createdAt: new Date().toISOString()
+        id: uid(), subject, minutes, recallText: recallText || '', feedback: feedback || '', date: isoDate(), createdAt: new Date().toISOString()
       }].slice(-200);
     });
-    Storage.addTokens(base + (bonus || 0), `Studied ${subject} (${minutes}m)${bonus ? ` + ${bonus} recall bonus` : ''}`);
-    return base + (bonus || 0);
+    notifyChanged();
   },
 
   getCardioLog() { return Storage.getWellness(Profiles.activeName()).cardioLog.slice().reverse(); },
   addCardioSession(type, minutes) {
-    const coins = Math.round(minutes * 0.5);
     Profiles.updateActive(p => {
       p.wellness = p.wellness || defaultProfile().wellness;
       p.wellness.cardioLog = [...(p.wellness.cardioLog || []), {
         id: uid(), type, minutes, date: isoDate(), createdAt: new Date().toISOString()
       }].slice(-200);
     });
-    Storage.addTokens(coins, `${type} for ${minutes}m`);
-    return coins;
+    notifyChanged();
   },
 
   wipeAll() {
-    [DB.PROFILES, DB.SHARED, DB.DEVICE, DB.TODAY_DRAFT, DB.LEGACY_PLAN, DB.LEGACY_LOGS, DB.LEGACY_SETTINGS, DB.LEGACY_CYCLE, DB.LEGACY_WEEK_OVERRIDES, LAST_CHANGE_KEY]
+    [DB.PROFILES, DB.SHARED, DB.DEVICE, DB.PRIVATE, DB.TODAY_DRAFT, DB.LEGACY_PLAN, DB.LEGACY_LOGS, DB.LEGACY_SETTINGS, DB.LEGACY_CYCLE, DB.LEGACY_WEEK_OVERRIDES, LAST_CHANGE_KEY]
       .forEach(k => localStorage.removeItem(k));
   },
 

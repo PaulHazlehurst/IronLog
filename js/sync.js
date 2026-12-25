@@ -27,6 +27,9 @@ function slugForProfile(name) {
   return 'profile__' + String(name).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40) + '.json';
 }
 
+// Written by the iPhone Shortcut (see js/steps.js), only ever read here.
+function stepsFileFor(name) { return slugForProfile(name).replace('profile__', 'steps__').replace('.json', '.txt'); }
+
 const Sync = {
   pushTimer: null,
   isBusy: false,
@@ -103,14 +106,16 @@ const Sync = {
       const localShared = { ...defaultShared(), ...loadJSON(DB.SHARED, {}) };
       const mergedShared = {
         specialDate: localShared.specialDate || remoteShared?.specialDate || null,
-        tokensPerWorkout: localShared.tokensPerWorkout ?? remoteShared?.tokensPerWorkout ?? 10,
-        tokensPerPR: localShared.tokensPerPR ?? remoteShared?.tokensPerPR ?? 15,
         deletedProfiles: [...new Set([...(remoteShared?.deletedProfiles || []), ...(localShared.deletedProfiles || [])])],
         posts: Sync.mergePosts(remoteShared?.posts, localShared.posts),
         keepsakes: Sync.mergeKeepsakes(remoteShared?.keepsakes, localShared.keepsakes)
       };
       saveJSON(DB.SHARED, mergedShared); // keep local in sync with the merge too
 
+      // Anything saved after this line isn't in this push, so "last synced" has
+      // to be this moment. Using the finish time marked those changes as synced
+      // and the next pull erased them.
+      const snapshotAt = new Date().toISOString();
       const profiles = getAllProfilesRaw();
       const files = {
         [SHARED_FILENAME]: { content: JSON.stringify(mergedShared, null, 2) },
@@ -125,6 +130,7 @@ const Sync = {
       mergedShared.deletedProfiles.forEach(deletedName => {
         const fname = slugForProfile(deletedName);
         if (existingGist?.files?.[fname]) files[fname] = null;
+        if (existingGist?.files?.[stepsFileFor(deletedName)]) files[stepsFileFor(deletedName)] = null;
       });
 
       let res;
@@ -142,7 +148,7 @@ const Sync = {
       const data = await res.json();
       const d = getDeviceRaw();
       d.githubGistId = data.id;
-      d.githubLastSync = new Date().toISOString();
+      d.githubLastSync = snapshotAt;
       saveDeviceRaw(d);
       return { ok: true, message: 'Pushed to GitHub.' };
     } catch (e) {
@@ -158,6 +164,7 @@ const Sync = {
     if (!device.githubToken) return { ok: false, message: 'No GitHub token set.' };
     if (Sync.isBusy) return { ok: false, message: 'Sync already in progress.' };
     Sync.isBusy = true;
+    const changeBefore = getLastLocalChangeAt();
     try {
       let gistId = device.githubGistId;
       if (!gistId) {
@@ -167,6 +174,12 @@ const Sync = {
       if (!gistId) return { ok: false, message: 'No sync data found on GitHub yet — push from your other device first.' };
 
       const gist = await Sync.fetchGist(device.githubToken, gistId);
+      // Something was saved here while GitHub was answering. The downloaded copy
+      // is already out of date, and applying it would erase that change.
+      if (getLastLocalChangeAt() !== changeBefore) {
+        Sync.scheduleAutoPush();
+        return { ok: false, message: 'You saved something while syncing, so that goes up first.' };
+      }
       const files = gist.files || {};
       const currentActive = Profiles.activeName();
 
@@ -217,6 +230,9 @@ const Sync = {
       if (currentActive && profiles[currentActive]) d.activeProfile = currentActive;
       else d.activeProfile = Object.keys(profiles)[0] || '';
       saveDeviceRaw(d);
+
+      const stepsText = files[stepsFileFor(d.activeProfile)]?.content;
+      if (stepsText) Steps.importText(stepsText);
 
       return { ok: true, message: 'Pulled the latest shared data from GitHub.' };
     } catch (e) {

@@ -5,11 +5,8 @@
 let state = {
   activeTab: 'today',
   planDay: weekdayName(isoDate()),
-  progressExerciseId: null,
+  liftRange: 90,
   restTimers: {},
-  shopViewing: null,
-  shopCategory: 'all',
-  shopCardIndex: 0,
   wellnessSection: 'water',
   libraryViewing: null,
   editingSpecialDate: false,
@@ -26,7 +23,7 @@ let priorityPushTimer = null;
 function pushImmediate() {
   if (!Storage.getSettings().githubToken) return;
   // Short enough that no one perceives this as a delay, long enough to
-  // collapse a quick burst of actions (post, then react, then redeem, all
+  // collapse a quick burst of actions (post, then react, then log a set, all
   // within a couple seconds) into one gist revision instead of three.
   clearTimeout(priorityPushTimer);
   priorityPushTimer = setTimeout(() => Sync.push(), 800);
@@ -303,18 +300,19 @@ function exerciseIdsForName(name, plan) {
 // if the exercise's display name or plan slot ever changes. Falls back to
 // name-matching for older entries created before the library existed.
 function logsForExercise(ex, logs, plan) {
+  const cycle = Storage.getCycle();
   if (ex.exerciseDefId) {
     const direct = logs
       .flatMap(l => (l.exercises || [])
         .filter(e => e.exerciseDefId === ex.exerciseDefId)
-        .map(e => ({ date: l.date, ...e })));
+        .map(e => ({ date: l.date, offPlan: Progression.offPlanFor(l, cycle), ...e })));
     return direct.sort((a, b) => new Date(a.date) - new Date(b.date));
   }
   const idSet = new Set(exerciseIdsForName(ex.name, plan));
   return logs
     .flatMap(l => (l.exercises || [])
       .filter(e => idSet.has(e.exerciseId))
-      .map(e => ({ date: l.date, ...e })))
+      .map(e => ({ date: l.date, offPlan: Progression.offPlanFor(l, cycle), ...e })))
     .sort((a, b) => new Date(a.date) - new Date(b.date));
 }
 
@@ -329,15 +327,21 @@ function bestOneRmEver(ex, logs, plan) {
 }
 
 /* ---------------- TAB SWITCHING ---------------- */
-// Four places in the bar; the screens inside each one share a sub-tab row.
+// Five places in the bar; the screens inside each one share a sub-tab row.
 // Settings lives behind the profile button, so it belongs to no group.
 const NAV_GROUPS = {
   today: { label: 'Today', tabs: { today: 'Today' } },
   plan: { label: 'Plan', tabs: { plan: 'Plan' } },
-  progress: { label: 'Progress', tabs: { progress: 'Trends', stats: 'Strength', recovery: 'Recovery' } },
-  together: { label: 'Together', tabs: { home: 'Feed', shop: 'Rewards', wellness: 'Habits' } }
+  progress: { label: 'Progress', tabs: { progress: 'Lifts', stats: 'Strength', recovery: 'Recovery' } },
+  body: { label: 'Body', tabs: { fuel: 'Fuel', measure: 'Measurements', cycle: 'Cycle' } },
+  together: { label: 'Together', tabs: { home: 'Feed', wellness: 'Habits' } }
 };
 const lastTabInGroup = {};
+
+function tabsIn(group) {
+  const tabs = Object.entries(NAV_GROUPS[group].tabs);
+  return Storage.getSettings().gender === 'female' ? tabs : tabs.filter(([t]) => t !== 'cycle');
+}
 
 function groupOf(tab) { return Object.keys(NAV_GROUPS).find(g => tab in NAV_GROUPS[g].tabs) || null; }
 
@@ -353,7 +357,7 @@ function renderNav() {
     switchTab(g === active ? Object.keys(NAV_GROUPS[g].tabs)[0] : lastTabInGroup[g] || Object.keys(NAV_GROUPS[g].tabs)[0]);
   });
 
-  const tabs = active ? Object.entries(NAV_GROUPS[active].tabs) : [];
+  const tabs = active ? tabsIn(active) : [];
   $('#subNav').innerHTML = tabs.length > 1
     ? `<div class="segmented">${tabs.map(([t, label]) => `<button class="${t === state.activeTab ? 'active' : ''}" data-tab="${t}">${label}</button>`).join('')}</div>` : '';
   $all('#subNav button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
@@ -374,17 +378,21 @@ function switchTab(tab) {
 }
 
 function renderActiveTab() {
+  if (state.activeTab === 'cycle' && Storage.getSettings().gender !== 'female') { switchTab('fuel'); return; }
   if (state.activeTab === 'home') renderHomeTab();
-  if (state.activeTab === 'shop') renderShopTab();
   if (state.activeTab === 'wellness') renderWellnessTab();
   if (state.activeTab === 'plan') renderPlanTab();
   if (state.activeTab === 'today') renderTodayTab();
   if (state.activeTab === 'recovery') renderRecoveryTab();
   if (state.activeTab === 'progress') renderProgressTab();
   if (state.activeTab === 'stats') renderStatsTab();
+  if (state.activeTab === 'fuel') renderFuelTab();
+  if (state.activeTab === 'measure') renderMeasureTab();
+  if (state.activeTab === 'cycle') renderCycleTab();
   if (state.activeTab === 'settings') renderSettingsTab();
   renderNav();
   renderPageTitle();
+  askForBodyIfMissing();
 }
 
 /* ---------------- PAGE TITLE (header) ---------------- */
@@ -520,502 +528,6 @@ function renderDaysTogetherChipHTML(specialDate) {
     </button>`;
 }
 
-let blackjack = { deck: [], hands: [], activeHandIndex: 0, dealerCards: [], status: 'idle' };
-
-function freshShuffledDeck() {
-  const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
-  const suits = ['\u2660', '\u2665', '\u2666', '\u2663'];
-  const deck = [];
-  suits.forEach(suit => ranks.forEach(rank => deck.push({ rank, suit })));
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [deck[i], deck[j]] = [deck[j], deck[i]];
-  }
-  return deck;
-}
-
-function cardValue(rank) {
-  if (rank === 'A') return 11;
-  if (['J', 'Q', 'K'].includes(rank)) return 10;
-  return Number(rank);
-}
-
-function handTotal(cards) {
-  let total = cards.reduce((sum, c) => sum + cardValue(c.rank), 0);
-  let aces = cards.filter(c => c.rank === 'A').length;
-  while (total > 21 && aces > 0) { total -= 10; aces--; }
-  return total;
-}
-
-function isBlackjackHand(cards) { return cards.length === 2 && handTotal(cards) === 21; }
-
-function cardHTML(card, hidden, delay) {
-  const style = delay ? ` style="animation-delay:${delay}s;"` : '';
-  if (hidden) return `<div class="bj-card bj-card-back"${style}>?</div>`;
-  const isRed = card.suit === '\u2665' || card.suit === '\u2666';
-  return `<div class="bj-card${isRed ? ' bj-card-red' : ''}"${style}>${card.rank}${card.suit}</div>`;
-}
-
-function activeHand() { return blackjack.hands[blackjack.activeHandIndex]; }
-function canDouble(hand) { return hand.cards.length === 2 && hand.status === 'active'; }
-function canSplit(hand) {
-  return hand.cards.length === 2 && hand.status === 'active' && blackjack.hands.length === 1 &&
-    cardValue(hand.cards[0].rank) === cardValue(hand.cards[1].rank);
-}
-
-function updateBalanceDisplays() {
-  const newBalance = Storage.getTokens();
-  const balanceNumEl = $('.token-teaser-num', panelShopEl());
-  if (balanceNumEl) balanceNumEl.textContent = newBalance;
-}
-
-function renderBlackjackTable() {
-  const area = $('#blackjackArea');
-  if (!area) return;
-  const dealerHidden = blackjack.status === 'playing';
-  const dealerTotal = dealerHidden ? cardValue(blackjack.dealerCards[0].rank) : handTotal(blackjack.dealerCards);
-  const multiHand = blackjack.hands.length > 1;
-
-  const handHTML = (hand, i) => {
-    const total = handTotal(hand.cards);
-    const isActive = blackjack.status === 'playing' && i === blackjack.activeHandIndex;
-    const statusTag = hand.status === 'bust' ? ' — bust' : hand.status === 'blackjack' ? ' — blackjack!' : '';
-    return `
-      <div class="bj-row${isActive ? ' bj-row-active' : ''}">
-        <div class="bj-label">${multiHand ? `Hand ${i + 1}` : 'You'} (${total})${statusTag}</div>
-        <div class="bj-hand">${hand.cards.map((c, ci) => cardHTML(c, false, ci * 0.08)).join('')}</div>
-      </div>`;
-  };
-
-  area.innerHTML = `
-    <div class="bj-row">
-      <div class="bj-label">Dealer${dealerHidden ? '' : ` (${dealerTotal})`}</div>
-      <div class="bj-hand">${blackjack.dealerCards.map((c, i) => cardHTML(c, dealerHidden && i === 1, i * 0.08)).join('')}</div>
-    </div>
-    ${blackjack.hands.map(handHTML).join('')}
-    <div id="bjResult" class="helper-text" style="min-height:20px;text-align:center;margin-top:8px;"></div>
-    <div class="row" style="justify-content:center;margin-top:10px;flex-wrap:wrap;" id="bjActions"></div>
-  `;
-
-  const actions = $('#bjActions');
-  if (blackjack.status === 'playing') {
-    const hand = activeHand();
-    const mkBtn = (label, primary, onclick) => {
-      const b = document.createElement('button');
-      b.className = 'btn btn-sm' + (primary ? ' btn-primary' : '');
-      b.textContent = label;
-      b.onclick = onclick;
-      return b;
-    };
-    actions.appendChild(mkBtn('Hit', true, () => bjHit()));
-    actions.appendChild(mkBtn('Stand', false, () => bjStand()));
-    if (canDouble(hand) && hand.wager <= Storage.getTokens()) actions.appendChild(mkBtn('Double down', false, () => bjDouble()));
-    if (canSplit(hand) && hand.wager <= Storage.getTokens()) actions.appendChild(mkBtn('Split', false, () => bjSplit()));
-  } else if (blackjack.status === 'done') {
-    const newBtn = document.createElement('button');
-    newBtn.className = 'btn btn-sm btn-primary';
-    newBtn.textContent = 'New hand';
-    newBtn.onclick = () => { blackjack = { deck: [], hands: [], activeHandIndex: 0, dealerCards: [], status: 'idle' }; renderShopTab(); };
-    actions.appendChild(newBtn);
-  }
-}
-
-function bjHit() {
-  const hand = activeHand();
-  hand.cards.push(blackjack.deck.pop());
-  if (handTotal(hand.cards) > 21) { hand.status = 'bust'; advanceOrResolve(); }
-  else renderBlackjackTable();
-}
-
-function bjStand() {
-  activeHand().status = 'stood';
-  advanceOrResolve();
-}
-
-function bjDouble() {
-  const hand = activeHand();
-  if (hand.wager > Storage.getTokens()) { toast("You don't have enough tokens to double."); return; }
-  Storage.addTokens(-hand.wager, 'Blackjack double down');
-  hand.wager *= 2;
-  hand.cards.push(blackjack.deck.pop());
-  hand.status = handTotal(hand.cards) > 21 ? 'bust' : 'stood';
-  updateBalanceDisplays();
-  advanceOrResolve();
-}
-
-function bjSplit() {
-  const hand = activeHand();
-  if (hand.wager > Storage.getTokens()) { toast("You don't have enough tokens to split."); return; }
-  Storage.addTokens(-hand.wager, 'Blackjack split');
-  const isAces = hand.cards[0].rank === 'A';
-  const hand1 = { cards: [hand.cards[0], blackjack.deck.pop()], wager: hand.wager, status: 'active', fromSplit: true };
-  const hand2 = { cards: [hand.cards[1], blackjack.deck.pop()], wager: hand.wager, status: 'active', fromSplit: true };
-  if (isAces) { hand1.status = 'stood'; hand2.status = 'stood'; } // standard rule: split aces get one card each, then must stand
-  blackjack.hands = [hand1, hand2];
-  blackjack.activeHandIndex = 0;
-  updateBalanceDisplays();
-  if (hand1.status !== 'active') advanceOrResolve();
-  else renderBlackjackTable();
-}
-
-// Moves to the next hand still awaiting a decision, or — once every hand
-// is stood/bust/blackjack — plays out the dealer and resolves everything.
-function advanceOrResolve() {
-  const nextIdx = blackjack.hands.findIndex((h, i) => i > blackjack.activeHandIndex && h.status === 'active');
-  if (nextIdx !== -1) { blackjack.activeHandIndex = nextIdx; renderBlackjackTable(); return; }
-  if (blackjack.hands.some(h => h.status === 'active')) { renderBlackjackTable(); return; }
-
-  const allBust = blackjack.hands.every(h => h.status === 'bust');
-  if (!allBust) while (handTotal(blackjack.dealerCards) < 17) blackjack.dealerCards.push(blackjack.deck.pop());
-  blackjack.status = 'done';
-  resolveAllHands();
-}
-
-function resolveAllHands() {
-  const dealerTotal = handTotal(blackjack.dealerCards);
-  const dealerBJ = isBlackjackHand(blackjack.dealerCards);
-  const multiHand = blackjack.hands.length > 1;
-  let totalCredit = 0;
-  const lines = [];
-  let anyBigWin = false;
-
-  blackjack.hands.forEach((hand, i) => {
-    const label = multiHand ? `Hand ${i + 1}: ` : '';
-    const playerTotal = handTotal(hand.cards);
-    // A blackjack only pays the 3:2 natural bonus if it wasn't reached via
-    // a split — a split-into-21 is a strong hand but not a "natural".
-    const isNaturalBJ = hand.status === 'blackjack' && !hand.fromSplit;
-    const dealerHasNatural = dealerBJ && !multiHand;
-    let credit = 0, color = 'var(--text)', text = '';
-
-    if (hand.status === 'bust') {
-      text = `${label}Bust at ${playerTotal} \u2014 lost ${hand.wager}.`;
-      color = 'var(--amber)';
-    } else if (isNaturalBJ && dealerHasNatural) {
-      credit = hand.wager;
-      text = `${label}Both blackjack \u2014 push, ${hand.wager} returned.`;
-    } else if (isNaturalBJ) {
-      credit = Math.round(hand.wager * 2.5);
-      text = `${label}Blackjack! \ud83c\udf89 Bet ${hand.wager}, paid 3:2 \u2014 ${credit} total.`;
-      color = 'var(--gold)';
-      anyBigWin = true;
-    } else if (dealerHasNatural) {
-      text = `${label}Dealer blackjack \u2014 lost ${hand.wager}.`;
-      color = 'var(--amber)';
-    } else if (dealerTotal > 21) {
-      credit = hand.wager * 2;
-      text = `${label}Dealer busts at ${dealerTotal} \u2014 bet ${hand.wager} back, ${credit} total.`;
-      color = 'var(--success)';
-    } else if (playerTotal > dealerTotal) {
-      credit = hand.wager * 2;
-      text = `${label}Win, ${playerTotal} to ${dealerTotal} \u2014 bet ${hand.wager} back, ${credit} total.`;
-      color = 'var(--success)';
-    } else if (playerTotal === dealerTotal) {
-      credit = hand.wager;
-      text = `${label}Push, ${playerTotal} to ${dealerTotal} \u2014 ${hand.wager} returned.`;
-    } else {
-      text = `${label}Lost, ${dealerTotal} to ${playerTotal} \u2014 lost ${hand.wager}.`;
-      color = 'var(--amber)';
-    }
-    totalCredit += credit;
-    lines.push(`<div style="color:${color};">${text}</div>`);
-  });
-
-  if (totalCredit > 0) Storage.addTokens(totalCredit, `Blackjack result`);
-  if (anyBigWin) { fireConfetti(); playChime('jackpot'); }
-  else if (totalCredit > 0) playChime('pr');
-
-  renderBlackjackTable();
-  const resultEl = $('#bjResult');
-  if (resultEl) resultEl.innerHTML = lines.join('');
-  updateBalanceDisplays();
-  pushImmediate();
-}
-
-function startBlackjackHand() {
-  const wagerInput = $('#wagerInput');
-  const dealBtn = $('#dealBtn');
-  const wager = Math.floor(Number(wagerInput.value));
-  const balance = Storage.getTokens();
-  if (!wager || wager < 1) { toast('Enter a wager first.'); return; }
-  if (wager > balance) { toast("You don't have that many tokens."); return; }
-
-  Storage.addTokens(-wager, 'Blackjack wager');
-  const deck = freshShuffledDeck();
-  const playerCards = [deck.pop(), deck.pop()];
-  const dealerCards = [deck.pop(), deck.pop()];
-  blackjack = {
-    deck,
-    hands: [{ cards: playerCards, wager, status: isBlackjackHand(playerCards) ? 'blackjack' : 'active', fromSplit: false }],
-    activeHandIndex: 0,
-    dealerCards,
-    status: 'playing'
-  };
-
-  dealBtn.style.display = 'none';
-  wagerInput.disabled = true;
-  $('#blackjackArea').style.display = 'block';
-  updateBalanceDisplays();
-
-  if (blackjack.hands[0].status === 'blackjack') advanceOrResolve();
-  else renderBlackjackTable();
-}
-
-function renderShopTab() {
-  const panel = $('#panel-shop');
-  const { name: activeName } = Profiles.getActive();
-  const tokens = Storage.getTokens();
-  const settings = Storage.getSettings();
-  const otherNames = Object.keys(getAllProfilesRaw()).filter(n => n !== activeName);
-
-  panel.innerHTML = `
-    <div class="token-hero">
-      <div class="big-weight">${tokens}<small>tokens</small></div>
-      <div class="helper-text">+${settings.tokensPerWorkout} per workout, +${settings.tokensPerPR} per PR</div>
-      ${otherNames.length > 0 ? `<button class="btn btn-sm" id="openSendTokensBtn" style="margin-top:8px;">Send tokens</button>` : ''}
-      <div id="sendTokensForm"></div>
-    </div>
-    <div class="card">
-      <h3>Shop</h3>
-      <div id="shopSection"></div>
-    </div>
-    <div class="card" style="text-align:center;">
-      <h3>Blackjack</h3>
-      <p class="helper-text">Win returns your wager plus a matching profit; a natural blackjack pays 3:2. Play as much as you want.</p>
-      <div class="row" style="justify-content:center;margin-top:10px;max-width:260px;margin-left:auto;margin-right:auto;">
-        <input id="wagerInput" type="number" min="1" max="${Math.max(1, tokens)}" value="${Math.min(10, Math.max(1, tokens))}" ${tokens < 1 || blackjack.status !== 'idle' ? 'disabled' : ''}>
-        <button class="btn btn-primary btn-sm" id="dealBtn" ${tokens < 1 || blackjack.status !== 'idle' ? 'disabled' : ''} style="${blackjack.status !== 'idle' ? 'display:none;' : ''}">Deal</button>
-      </div>
-      <div id="blackjackArea" style="display:none;margin-top:14px;"></div>
-    </div>
-  `;
-
-  $('#dealBtn').onclick = () => startBlackjackHand();
-  renderShopSection($('#shopSection'), activeName);
-
-  // A silent background sync (or just switching tabs and back) would
-  // otherwise reset an in-progress hand to the idle "Deal" screen even
-  // though the game state is still sitting in memory — restore it instead.
-  if (blackjack.status !== 'idle') {
-    $('#blackjackArea').style.display = 'block';
-    renderBlackjackTable();
-  }
-
-  const openSendBtn = $('#openSendTokensBtn');
-  if (openSendBtn) openSendBtn.onclick = () => {
-    const formEl = $('#sendTokensForm');
-    if (formEl.innerHTML) { formEl.innerHTML = ''; return; }
-    formEl.innerHTML = `
-      <div class="row" style="margin-top:10px;">
-        <select id="sendTokensTarget">${otherNames.map(n => `<option>${escapeHtml(n)}</option>`).join('')}</select>
-        <input id="sendTokensAmount" type="number" min="1" max="${tokens}" placeholder="Amount">
-      </div>
-      <button class="btn btn-sm btn-primary" id="confirmSendTokensBtn" style="margin-top:8px;">Send</button>
-    `;
-    $('#confirmSendTokensBtn').onclick = async () => {
-      const target = $('#sendTokensTarget').value;
-      const amount = Math.floor(Number($('#sendTokensAmount').value));
-      if (!amount || amount < 1) { toast('Enter an amount first.'); return; }
-      if (amount > Storage.getTokens()) { toast("You don't have that many tokens."); return; }
-      if (!confirm(`Send ${amount} tokens to ${target}?`)) return;
-      const btn = $('#confirmSendTokensBtn');
-      btn.disabled = true; btn.textContent = 'Sending\u2026';
-      const res = await Profiles.sendTokensTo(target, amount);
-      toast(res.ok ? `Sent ${amount} tokens to ${target}! \ud83e\udea9` : res.message);
-      renderShopTab();
-    };
-  };
-}
-
-function panelShopEl() { return $('#panel-shop'); }
-
-
-const SHOP_CATEGORIES = {
-  tried: 'Have you ever tried this one?',
-  dating: 'The Dating Game',
-  shopping: 'Shopping Spree',
-  anything: 'Anything For You'
-};
-const SHOP_ICONS = ['🎁', '💐', '🌹', '🍽️', '🎬', '💰', '🛍️', '✨', '🎉', '💎', '🏖️', '☕', '🍷', '🎮', '💆', '🚗', '🎂', '🍫', '📖', '🎵'];
-
-function renderShopSection(container, activeName) {
-  const profiles = getAllProfilesRaw();
-  const otherNames = Object.keys(profiles).filter(n => n !== activeName);
-
-  // Which shop are we looking at — defaults to a partner's if one exists.
-  if (!state.shopViewing || !profiles[state.shopViewing]) {
-    state.shopViewing = otherNames[0] || activeName;
-  }
-  const isOwnShop = state.shopViewing === activeName;
-  const items = Storage.getShop(state.shopViewing);
-  state.shopCategory = state.shopCategory || 'all';
-
-  const filtered = state.shopCategory === 'all' ? items : items.filter(i => (i.category || 'anything') === state.shopCategory);
-  if (state.shopCardIndex === undefined || state.shopCardIndex >= filtered.length) state.shopCardIndex = 0;
-  if (state.shopCardIndex < 0) state.shopCardIndex = 0;
-
-  container.innerHTML = `
-    <div class="shop-switcher">
-      <button class="btn btn-sm${isOwnShop ? ' active' : ''}" data-shop-target="${escapeHtml(activeName)}">My Shop</button>
-      ${otherNames.map(n => `<button class="btn btn-sm${state.shopViewing === n ? ' active' : ''}" data-shop-target="${escapeHtml(n)}">${escapeHtml(n)}'s Shop</button>`).join('')}
-    </div>
-    ${isOwnShop ? `<p class="helper-text">Items you're offering — your partner spends their own tokens to redeem these.</p>` : `<p class="helper-text">Spend your own tokens to redeem from ${escapeHtml(state.shopViewing)}'s shop.</p>`}
-    <div class="shop-category-filter">
-      <button class="builder-chip${state.shopCategory === 'all' ? ' selected' : ''}" data-cat="all">All</button>
-      ${Object.entries(SHOP_CATEGORIES).map(([key, label]) => `<button class="builder-chip${state.shopCategory === key ? ' selected' : ''}" data-cat="${key}">${label}</button>`).join('')}
-    </div>
-    <div id="shopCardArea"></div>
-    ${isOwnShop ? `<button class="btn btn-primary btn-sm" id="addShopItemBtn" style="margin-top:12px;">+ Add item</button>` : ''}
-    <div id="addShopItemForm"></div>
-  `;
-
-  $all('[data-shop-target]', container).forEach(btn => {
-    btn.onclick = () => {
-      state.shopViewing = btn.dataset.shopTarget;
-      state.shopCategory = 'all';
-      state.shopCardIndex = 0;
-      renderShopSection(container, activeName);
-    };
-  });
-  $all('[data-cat]', container).forEach(btn => {
-    btn.onclick = () => {
-      state.shopCategory = btn.dataset.cat;
-      state.shopCardIndex = 0;
-      renderShopSection(container, activeName);
-    };
-  });
-
-  renderShopCardArea(container, activeName, isOwnShop, filtered);
-
-  const addBtn = $('#addShopItemBtn', container);
-  if (addBtn) addBtn.onclick = () => renderShopItemForm(container, activeName, null);
-}
-
-function renderShopCardArea(container, activeName, isOwnShop, filtered) {
-  const area = $('#shopCardArea', container);
-  if (filtered.length === 0) {
-    area.innerHTML = `<div class="empty-state">${isOwnShop ? 'Nothing in this category yet — add something.' : 'Nothing here yet.'}</div>`;
-    return;
-  }
-  const item = filtered[state.shopCardIndex];
-  const catLabel = SHOP_CATEGORIES[item.category] || SHOP_CATEGORIES.anything;
-
-  area.innerHTML = `
-    <div class="shop-card">
-      <div class="shop-card-nav-btn shop-card-prev" ${filtered.length < 2 ? 'style="visibility:hidden;"' : ''} aria-label="Previous item">‹</div>
-      <div class="shop-card-inner">
-        <div class="shop-card-icon">${item.icon || '🎁'}</div>
-        <div class="shop-card-name">${escapeHtml(item.name)}</div>
-        <div class="shop-card-cost"><span class="coin-badge" style="width:16px;height:16px;"></span> ${item.cost}</div>
-        ${item.description ? `<div class="shop-card-desc">${escapeHtml(item.description)}</div>` : ''}
-        <div class="pill shop-card-category">${catLabel}</div>
-        <div class="row" style="justify-content:center;margin-top:14px;">
-          ${isOwnShop
-            ? `<button class="btn btn-sm" id="shopCardEditBtn">Edit</button><button class="btn btn-sm btn-danger" id="shopCardRemoveBtn">Remove</button>`
-            : `<button class="btn btn-primary btn-sm" id="shopCardRedeemBtn">Redeem</button>`}
-        </div>
-      </div>
-      <div class="shop-card-nav-btn shop-card-next" ${filtered.length < 2 ? 'style="visibility:hidden;"' : ''} aria-label="Next item">›</div>
-    </div>
-    <div class="shop-card-position">${state.shopCardIndex + 1} / ${filtered.length}</div>
-  `;
-
-  const goPrev = () => { state.shopCardIndex = (state.shopCardIndex - 1 + filtered.length) % filtered.length; renderShopCardArea(container, activeName, isOwnShop, filtered); };
-  const goNext = () => { state.shopCardIndex = (state.shopCardIndex + 1) % filtered.length; renderShopCardArea(container, activeName, isOwnShop, filtered); };
-  $('.shop-card-prev', area).onclick = goPrev;
-  $('.shop-card-next', area).onclick = goNext;
-
-  // Swipe support, with the prev/next buttons above as the accessible fallback.
-  const cardEl = $('.shop-card', area);
-  let touchStartX = null;
-  cardEl.addEventListener('touchstart', (e) => { touchStartX = e.touches[0].clientX; }, { passive: true });
-  cardEl.addEventListener('touchend', (e) => {
-    if (touchStartX === null) return;
-    const dx = e.changedTouches[0].clientX - touchStartX;
-    if (dx > 50) goPrev();
-    else if (dx < -50) goNext();
-    touchStartX = null;
-  }, { passive: true });
-
-  const editBtn = $('#shopCardEditBtn', area);
-  if (editBtn) editBtn.onclick = () => renderShopItemForm(container, activeName, item);
-  const removeBtn = $('#shopCardRemoveBtn', area);
-  if (removeBtn) removeBtn.onclick = () => {
-    if (!confirm(`Remove "${item.name}" from your shop?`)) return;
-    Storage.saveShop(Storage.getShop(activeName).filter(i => i.id !== item.id));
-    pushImmediate();
-    renderShopSection(container, activeName);
-  };
-  const redeemBtn = $('#shopCardRedeemBtn', area);
-  if (redeemBtn) redeemBtn.onclick = () => {
-    if (!confirm(`Redeem "${item.name}" for ${item.cost} tokens?`)) return;
-    const res = Storage.redeemReward(state.shopViewing, item.id);
-    toast(res.ok ? `Redeemed "${item.name}"! 🎁` : res.message);
-    if (res.ok) { pushImmediate(); renderShopTab(); }
-  };
-}
-
-function renderShopItemForm(container, activeName, existing) {
-  const formEl = $('#addShopItemForm', container);
-  const myShop = Storage.getShop(activeName);
-  formEl.innerHTML = `
-    <div class="card" style="margin-top:12px;">
-      <h3>${existing ? 'Edit item' : 'New item'}</h3>
-      <div class="row">
-        <input id="newItemName" placeholder="Item name" value="${existing ? escapeHtml(existing.name) : ''}">
-        <input id="newItemCost" type="number" placeholder="Cost in tokens" min="1" value="${existing ? existing.cost : ''}">
-      </div>
-      <input id="newItemDesc" placeholder="Description (optional)" style="margin-top:6px;" value="${existing ? escapeHtml(existing.description || '') : ''}">
-      <label style="margin-top:10px;">Icon</label>
-      <div class="builder-chip-group" id="newItemIcons"></div>
-      <label style="margin-top:10px;">Category</label>
-      <div class="builder-chip-group" id="newItemCategory"></div>
-      <div class="row" style="margin-top:10px;">
-        <button class="btn btn-sm btn-primary" id="saveNewItemBtn">${existing ? 'Save changes' : 'Save item'}</button>
-        <button class="btn btn-sm" id="cancelNewItemBtn">Cancel</button>
-      </div>
-    </div>
-  `;
-  let pickedIcon = existing?.icon || SHOP_ICONS[0];
-  let pickedCategory = existing?.category || 'anything';
-
-  const iconWrap = $('#newItemIcons', formEl);
-  SHOP_ICONS.forEach(icon => {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'builder-chip' + (pickedIcon === icon ? ' selected' : '');
-    chip.style.fontSize = '16px';
-    chip.textContent = icon;
-    chip.onclick = () => { pickedIcon = icon; $all('.builder-chip', iconWrap).forEach(c => c.classList.toggle('selected', c === chip)); };
-    iconWrap.appendChild(chip);
-  });
-  const catWrap = $('#newItemCategory', formEl);
-  Object.entries(SHOP_CATEGORIES).forEach(([key, label]) => {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'builder-chip' + (pickedCategory === key ? ' selected' : '');
-    chip.textContent = label;
-    chip.onclick = () => { pickedCategory = key; $all('.builder-chip', catWrap).forEach(c => c.classList.toggle('selected', c === chip)); };
-    catWrap.appendChild(chip);
-  });
-
-  $('#saveNewItemBtn', formEl).onclick = () => {
-    const name = $('#newItemName', formEl).value.trim();
-    const cost = Number($('#newItemCost', formEl).value) || 0;
-    const desc = $('#newItemDesc', formEl).value.trim();
-    if (!name || cost <= 0) { toast('Give it a name and a cost above 0.'); return; }
-    const newItem = { id: existing?.id || uid(), name, cost, description: desc, icon: pickedIcon, category: pickedCategory };
-    const updated = existing ? myShop.map(i => i.id === existing.id ? newItem : i) : [...myShop, newItem];
-    Storage.saveShop(updated);
-    pushImmediate();
-    formEl.innerHTML = '';
-    state.shopCategory = 'all';
-    state.shopCardIndex = updated.length - 1;
-    renderShopSection(container, activeName);
-  };
-  $('#cancelNewItemBtn', formEl).onclick = () => { formEl.innerHTML = ''; };
-}
-
 const WELLNESS_SECTIONS = { water: 'Water', library: 'Reading', study: 'Study', cardio: 'Cardio' };
 
 function renderWellnessTab() {
@@ -1023,7 +535,7 @@ function renderWellnessTab() {
   const { name: activeName } = Profiles.getActive();
 
   panel.innerHTML = `
-    <div class="shop-category-filter">
+    <div class="pill-row">
       ${Object.entries(WELLNESS_SECTIONS).map(([key, label]) => `<button class="builder-chip${state.wellnessSection === key ? ' selected' : ''}" data-wsec="${key}">${label}</button>`).join('')}
     </div>
     <div id="wellnessSectionArea"></div>
@@ -1041,25 +553,15 @@ function renderWellnessTab() {
 
 /* ---------------- WATER ---------------- */
 function renderWaterSection(area, activeName) {
-  const done = Storage.hasRedeemedWaterToday();
+  const done = Storage.drankWaterToday();
   area.innerHTML = `
-    <div class="card" style="text-align:center;">
+    <div class="card">
       <h3>Water</h3>
-      <p class="helper-text">Women: 11.5 cups · Men: 15.5 cups</p>
-      ${done
-        ? `<p class="helper-text" style="color:var(--success);margin-top:10px;">✓ Already redeemed today — nice.</p>`
-        : `<button class="btn btn-primary" id="redeemWaterBtn" style="margin-top:8px;">Redeem +10 <span class="coin-badge" style="width:13px;height:13px;"></span></button>`}
-      <p class="helper-text" style="margin-top:10px;">Once per day, per person.</p>
+      <p class="helper-text">A day of drinks and food together comes to about 11.5 cups for women and 15.5 for men.</p>
+      <button class="btn${done ? '' : ' btn-primary'}" id="waterBtn" aria-pressed="${done}" style="margin-top:14px;">${done ? 'Done for today' : 'I drank enough today'}</button>
     </div>
   `;
-  const btn = $('#redeemWaterBtn');
-  if (btn) btn.onclick = () => {
-    const ok = confirm('Are you sure you drank enough water today?\n\nWomen: 11.5 cups\nMen: 15.5 cups');
-    if (!ok) return;
-    const res = Storage.redeemWater();
-    if (res.ok) { toast('+10 tokens 💧'); pushImmediate(); renderWaterSection(area, activeName); }
-    else toast(res.message);
-  };
+  $('#waterBtn').onclick = () => { Storage.setWaterToday(!done); pushImmediate(); renderWaterSection(area, activeName); };
 }
 
 /* ---------------- LIBRARY ---------------- */
@@ -1071,7 +573,7 @@ function renderLibrarySection(area, activeName) {
   const books = Storage.getLibrary(state.libraryViewing);
 
   area.innerHTML = `
-    <div class="shop-switcher">
+    <div class="pill-row">
       <button class="btn btn-sm${isOwn ? ' active' : ''}" data-lib-target="${escapeHtml(activeName)}">My Library</button>
       ${otherNames.map(n => `<button class="btn btn-sm${state.libraryViewing === n ? ' active' : ''}" data-lib-target="${escapeHtml(n)}">${escapeHtml(n)}'s Library</button>`).join('')}
     </div>
@@ -1085,7 +587,7 @@ function renderLibrarySection(area, activeName) {
 
   const shelf = $('#bookshelf', area);
   if (books.length === 0) {
-    shelf.innerHTML = `<div class="empty-state">${isOwn ? 'No books yet — add one to start earning tokens by the page.' : 'No books on this shelf yet.'}</div>`;
+    shelf.innerHTML = `<div class="empty-state">${isOwn ? 'No books yet. Add the one you’re reading.' : 'No books on this shelf yet.'}</div>`;
   } else {
     shelf.innerHTML = '';
     books.forEach(book => {
@@ -1113,13 +615,13 @@ function renderLibrarySection(area, activeName) {
           const val = Number($(`#pagesInput-${book.id}`, editRow).value);
           const res = Storage.updateBookProgress(book.id, val);
           if (res.ok) {
-            toast(res.delta > 0 ? `+${res.delta} tokens 📖` : 'Updated.');
+            toast(res.delta > 0 ? `${res.delta} page${res.delta === 1 ? '' : 's'} read.` : 'Updated.');
             pushImmediate();
             renderLibrarySection(area, activeName);
           }
         };
         buttons[1].onclick = () => {
-          if (!confirm(`Remove "${book.title}" from your shelf? This doesn't refund tokens already earned.`)) return;
+          if (!confirm(`Remove "${book.title}" from your shelf?`)) return;
           Storage.removeBook(book.id);
           pushImmediate();
           renderLibrarySection(area, activeName);
@@ -1174,7 +676,7 @@ function renderStudySection(area, activeName) {
       <h3>Log a study session</h3>
       <input id="studySubject" placeholder="What did you study?" style="margin-bottom:8px;">
       <input id="studyMinutes" type="number" min="1" placeholder="Minutes">
-      <p class="helper-text">5 tokens per 10 minutes, plus up to 50 bonus tokens if AI evaluates your recall.</p>
+      <p class="helper-text">Writing down what you remember afterwards helps it stick. With AI on, you’ll get feedback on it.</p>
       <button class="btn btn-primary btn-sm" id="logStudyBtn">Log session</button>
       <div id="studyRecallArea"></div>
     </div>
@@ -1197,7 +699,7 @@ function renderStudySection(area, activeName) {
       row.innerHTML = `
         <div>
           <div class="exercise-name">${escapeHtml(s.subject)}</div>
-          <div class="exercise-meta">${s.minutes}m · ${s.date}${s.bonus ? ` · +${s.bonus} recall bonus` : ''}${s.feedback ? ' · tap to see why' : ''}</div>
+          <div class="exercise-meta">${s.minutes}m · ${s.date}${s.feedback ? ' · tap for feedback' : ''}</div>
         </div>
         <div class="study-recall-detail" style="display:none;"></div>
       `;
@@ -1209,7 +711,7 @@ function renderStudySection(area, activeName) {
           if (!open) {
             detail.innerHTML = `
               ${s.recallText ? `<p class="helper-text" style="margin-top:8px;"><strong>What you wrote:</strong> ${escapeHtml(s.recallText)}</p>` : ''}
-              ${s.feedback ? `<p class="helper-text" style="margin-top:6px;"><strong>Why it scored ${s.bonus}/50:</strong> ${escapeHtml(s.feedback)}</p>` : ''}
+              ${s.feedback ? `<p class="helper-text" style="margin-top:6px;"><strong>Feedback:</strong> ${escapeHtml(s.feedback)}</p>` : ''}
             `;
           }
         };
@@ -1225,12 +727,12 @@ function renderStudySection(area, activeName) {
     const recallArea = $('#studyRecallArea', area);
     recallArea.innerHTML = `
       <div class="rx-box" style="margin-top:10px;">
-        Session logged for the base reward. Now tell me what you learned for a shot at up to 50 bonus tokens:
+        What do you remember from it?
       </div>
-      <textarea id="studyRecallInput" rows="3" placeholder="What do you remember from this session?" style="margin-top:8px;"></textarea>
+      <textarea id="studyRecallInput" rows="3" placeholder="In your own words" aria-label="What you remember" style="margin-top:8px;"></textarea>
       <div class="row" style="margin-top:8px;">
-        <button class="btn btn-sm btn-primary" id="submitRecallBtn">Submit recall</button>
-        <button class="btn btn-sm" id="skipRecallBtn">Skip bonus</button>
+        <button class="btn btn-sm btn-primary" id="submitRecallBtn">Save with recall</button>
+        <button class="btn btn-sm" id="skipRecallBtn">Save without</button>
       </div>
     `;
     $('#submitRecallBtn', recallArea).onclick = async () => {
@@ -1238,18 +740,15 @@ function renderStudySection(area, activeName) {
       const btn = $('#submitRecallBtn', recallArea);
       btn.disabled = true; btn.textContent = 'Evaluating…';
       const result = await AI.evaluateStudyRecall(subject, minutes, recallText);
-      const bonus = result.ok ? result.score : 0;
-      const total = Storage.addStudySession(subject, minutes, recallText, bonus, result.ok ? result.feedback : '');
+      Storage.addStudySession(subject, minutes, recallText, result.ok ? result.feedback : '');
       pushImmediate();
-      toast(result.ok
-        ? `+${total} tokens total (${bonus} recall bonus). ${result.feedback || ''}`
-        : `Logged — ${result.message}`);
+      toast(escapeHtml(result.ok ? result.feedback || 'Session saved.' : `Session saved. ${result.message}`));
       renderStudySection(area, activeName);
     };
     $('#skipRecallBtn', recallArea).onclick = () => {
-      const total = Storage.addStudySession(subject, minutes, '', 0);
+      Storage.addStudySession(subject, minutes, '');
       pushImmediate();
-      toast(`+${total} tokens.`);
+      toast('Session saved.');
       renderStudySection(area, activeName);
     };
   };
@@ -1264,7 +763,6 @@ function renderCardioSection(area, activeName) {
       <h3>Log cardio</h3>
       <div class="builder-chip-group" id="cardioTypeChips"></div>
       <input id="cardioMinutes" type="number" min="1" placeholder="Minutes" style="margin-top:10px;">
-      <p class="helper-text">1 token per 2 minutes.</p>
       <button class="btn btn-primary btn-sm" id="logCardioBtn">Log cardio</button>
     </div>
     <div class="card">
@@ -1300,9 +798,9 @@ function renderCardioSection(area, activeName) {
   $('#logCardioBtn', area).onclick = () => {
     const minutes = Number($('#cardioMinutes', area).value);
     if (!minutes || minutes < 1) { toast('Enter a duration first.'); return; }
-    const coins = Storage.addCardioSession(pickedType, minutes);
+    Storage.addCardioSession(pickedType, minutes);
     pushImmediate();
-    toast(`+${coins} tokens 🏃`);
+    toast('Cardio logged.');
     renderCardioSection(area, activeName);
   };
 }
@@ -1385,7 +883,6 @@ function renderHomeTab() {
   const { name: activeName } = Profiles.getActive();
   const settings = Storage.getSettings();
   const jointStreak = Storage.jointStreakWeeks();
-  const tokens = Storage.getTokens();
 
   const lastSeen = Storage.getLastSeenPostsAt(activeName);
   const unseenGift = posts.find(p => p.giftType && p.authorProfile !== activeName && (!lastSeen || new Date(p.createdAt) > new Date(lastSeen)));
@@ -1405,7 +902,6 @@ function renderHomeTab() {
     <div class="ig-stats-strip">
       ${renderDaysTogetherChipHTML(settings.specialDate)}
       ${jointStreak > 0 ? `<div class="stat-chip"><div class="stat-chip-num">${jointStreak}</div><div class="stat-chip-lbl">week streak</div></div>` : ''}
-      <button class="stat-chip" id="tokenChip"><div class="stat-chip-num">${tokens}</div><div class="stat-chip-lbl">tokens</div></button>
       ${renderCompetitionChipsHTML(activeName)}
     </div>
     <div id="specialDateEditArea"></div>
@@ -1460,8 +956,6 @@ function renderHomeTab() {
       renderHomeTab();
     };
   }
-
-  $('#tokenChip').onclick = () => switchTab('shop');
 
   $('#openSurpriseBtn').onclick = () => {
     openSheetModal('Surprise us', (body) => {
@@ -2482,7 +1976,7 @@ function commitAdHocWorkout(parsedExercises, cardioActivities, settings) {
   const plan = Storage.getPlan();
   const logs = Storage.getLogs();
   let prCount = 0;
-  const entry = { date: isoDate(), day: 'Off-plan session', exercises: [] };
+  const entry = { date: isoDate(), day: 'Off-plan session', offPlan: null, exercises: [] };
 
   parsedExercises.forEach(ex => {
     const lowerBody = ['Quads', 'Hamstrings', 'Glutes', 'Calves'].includes(ex.muscle);
@@ -2499,12 +1993,9 @@ function commitAdHocWorkout(parsedExercises, cardioActivities, settings) {
   // been weighted sets.
   Storage.addLog(entry);
 
-  const tokensEarned = (settings.tokensPerWorkout || 10) + prCount * (settings.tokensPerPR || 15);
-  Storage.addTokens(tokensEarned, `Logged an off-plan workout${prCount > 0 ? ` + ${prCount} PR${prCount > 1 ? 's' : ''}` : ''}`);
   if (prCount > 0) { fireConfetti(); playChime('pr'); }
 
-  let cardioTokens = 0;
-  (cardioActivities || []).forEach(c => { cardioTokens += Storage.addCardioSession(c.type, c.minutes); });
+  (cardioActivities || []).forEach(c => Storage.addCardioSession(c.type, c.minutes));
 
   const parts = [...parsedExercises.map(e => e.name), ...(cardioActivities || []).map(c => `${c.type} (${c.minutes}m)`)];
   const { name: activeName } = Profiles.getActive();
@@ -2513,14 +2004,14 @@ function commitAdHocWorkout(parsedExercises, cardioActivities, settings) {
   todaySetsCache = {};
   Storage.clearTodayDraft();
   pushImmediate();
-  toast(`+${tokensEarned + cardioTokens} tokens — logged.`);
+  toast('Logged.');
   renderTodayTab();
 }
 
 /* ---------------- BACKGROUND SYNC ---------------- */
 let lastAutoSyncCheck = 0;
 function hasOpenTransientForm() {
-  return ['addShopItemForm', 'planBuilderForm', 'addExerciseForm', 'addBookForm', 'studyRecallArea', 'planReviewResults', 'presetQuestionResult'].some(id => {
+  return ['planBuilderForm', 'addExerciseForm', 'addBookForm', 'studyRecallArea', 'planReviewResults', 'presetQuestionResult'].some(id => {
     const el = document.getElementById(id);
     return el && el.innerHTML.trim() !== '';
   });
@@ -2530,13 +2021,6 @@ function hasOpenTransientForm() {
 // re-render the screen out from under a set being entered.
 function isLoggingWorkout() {
   return !!document.querySelector('#workoutModeOverlay');
-}
-
-// A hand in progress (or just finished, showing its result) shouldn't get
-// silently reset by a background sync — same reasoning as protecting an
-// open form or in-progress workout log.
-function isPlayingBlackjack() {
-  return blackjack.status !== 'idle';
 }
 
 async function syncNow(silent) {
@@ -2553,14 +2037,14 @@ async function syncNow(silent) {
       renderProfileButton();
       checkForNewActivity();
       // A silent background sync shouldn't yank the screen out from under
-      // someone mid-typing into a form (e.g. adding a shop item), or reset
+      // someone mid-typing into a form (e.g. adding a book), or reset
       // a rest timer that's actively counting down between sets — the
       // fresh data is already saved locally either way, it'll just show up
       // next time this tab naturally re-renders instead of right this second.
       const activeEl = document.activeElement;
       const isTyping = activeEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName);
       const hasRunningTimer = !!document.querySelector('#restCountdown');
-      if (!silent || !(isTyping || hasRunningTimer || hasOpenTransientForm() || isLoggingWorkout() || isPlayingBlackjack())) renderActiveTab();
+      if (!silent || !(isTyping || hasRunningTimer || hasOpenTransientForm() || isLoggingWorkout())) renderActiveTab();
     }
   }
 }
@@ -2636,8 +2120,6 @@ function playChime(type) {
       note(880, 0, 0.18); note(1174.66, 0.09, 0.22);
     } else if (type === 'pr') {
       note(523.25, 0, 0.14); note(659.25, 0.1, 0.14); note(783.99, 0.2, 0.22);
-    } else if (type === 'jackpot') {
-      note(523.25, 0, 0.12); note(659.25, 0.08, 0.12); note(783.99, 0.16, 0.12); note(1046.5, 0.24, 0.3, 0.16);
     }
   } catch (e) { /* audio not available, ignore */ }
 }
@@ -2779,6 +2261,7 @@ function computeBadges(logs, plan, settings) {
   const total = Consistency.totalSessions(logs);
   const streak = Consistency.currentStreakWeeks(logs);
   const prCount = countAllTimePRs(logs);
+  const body = Storage.getBody();
   return [
     { icon: '🎯', label: 'First Rep', unlocked: total >= 1 },
     { icon: '🔥', label: 'On a Roll', unlocked: streak >= 3, hint: '3-week streak' },
@@ -2788,56 +2271,11 @@ function computeBadges(logs, plan, settings) {
     { icon: '🥇', label: 'New Max', unlocked: prCount >= 1, hint: 'Any PR' },
     { icon: '⚡', label: 'Serial PR Setter', unlocked: prCount >= 5, hint: '5 PRs' },
     { icon: '📈', label: 'Advanced Tier', unlocked: hasAdvancedTier(plan, logs, settings), hint: 'Advanced+ on any lift' },
+    { icon: '🍽️', label: 'Well Fed', unlocked: Object.keys(body.onTarget).length >= 14, hint: '14 days on target' },
+    { icon: '👟', label: 'On Foot', unlocked: Object.values(body.steps).filter(d => d.n >= body.stepGoal).length >= 14, hint: '14 step goals met' },
+    { icon: '📏', label: 'Measured Up', unlocked: Object.values(body.measures).some(m => m.length >= 3), hint: 'Measure a muscle 3 times' },
     { icon: '🎨', label: 'Explorer', unlocked: (settings.stylesTried || []).length >= 3, hint: 'Try 3 styles' }
   ];
-}
-
-function renderProgressTab() {
-  const logs = Storage.getLogs();
-  const plan = Storage.getPlan();
-  const settings = Storage.getSettings();
-  const panel = $('#panel-progress');
-  const adherence = Consistency.adherenceLast7Days(logs, plan);
-  const badges = computeBadges(logs, plan, settings);
-  const exercises = allPlanExercises();
-  if (!exercises.find(e => e.id === state.progressExerciseId)) state.progressExerciseId = exercises[0]?.id || null;
-
-  panel.innerHTML = `
-    <section class="trend" id="trend"></section>
-    <div class="stat-row">
-      <div><strong>${Consistency.currentStreakWeeks(logs)}</strong><span>week streak</span></div>
-      <div><strong>${Consistency.totalSessions(logs)}</strong><span>sessions</span></div>
-      <div><strong>${adherence === null ? '–' : `${adherence}%`}</strong><span>of plan, last 7 days</span></div>
-    </div>
-    <div class="section-head"><h3>Trophies</h3><span>${badges.filter(b => b.unlocked).length} of ${badges.length}</span></div>
-    <div class="badge-grid">
-      ${badges.map(b => `
-        <div class="badge-tile${b.unlocked ? ' unlocked' : ''}">
-          <div class="badge-icon">${b.icon}</div>
-          <div class="badge-label">${b.label}</div>
-          ${b.hint ? `<div class="badge-hint">${b.hint}</div>` : ''}
-        </div>`).join('')}
-    </div>`;
-
-  const trend = $('#trend');
-  const chosen = exercises.find(e => e.id === state.progressExerciseId);
-  if (!chosen) {
-    trend.innerHTML = '<p class="empty-state">Add exercises in Plan and your strength trend will show up here.</p>';
-    return;
-  }
-  const points = logsForExercise(chosen, logs, plan)
-    .map(e => ({ date: e.date, y: Progression.topSetOf(e).oneRm }))
-    .filter(p => p.y > 0);
-  const best = bestOneRmEver(chosen, logs, plan);
-  const gain = points.length > 1 ? points[points.length - 1].y - points[0].y : 0;
-  trend.innerHTML = `
-    <select id="trendPicker" class="title-select" aria-label="Exercise">${exercises.map(e => `<option value="${e.id}" ${e.id === chosen.id ? 'selected' : ''}>${escapeHtml(e.name)}</option>`).join('')}</select>
-    ${best.oneRm > 0 ? `
-      <div class="big-weight">${best.oneRm}<small>${chosen.unit}</small></div>
-      <p>Best estimated one-rep max${gain ? `. ${gain > 0 ? 'Up' : 'Down'} ${Math.abs(gain)} ${chosen.unit} since you started.` : ''}</p>` : ''}
-    <div id="progressChart"></div>`;
-  $('#trendPicker').onchange = (e) => { state.progressExerciseId = e.target.value; renderProgressTab(); };
-  Charts.mountLine($('#progressChart'), points, { unit: chosen.unit, label: `${chosen.name}, estimated one-rep max` });
 }
 
 /* ---------------- STATS TAB ---------------- */
@@ -2849,17 +2287,13 @@ function renderStatsTab() {
   const panel = $('#panel-stats');
   panel.innerHTML = `
     <div id="tierCards" class="tier-list"></div>
-    <div class="inline-fields">
-      <div><label for="statBw">Bodyweight, ${settings.units}</label><input id="statBw" type="number" inputmode="decimal" value="${settings.bodyweight}"></div>
-      <div><label for="statGender">Compare with</label><select id="statGender"><option value="male" ${settings.gender === 'male' ? 'selected' : ''}>Men</option><option value="female" ${settings.gender === 'female' ? 'selected' : ''}>Women</option></select></div>
-    </div>
+    <button class="link-row" id="statEdit"><span>Compared with ${settings.gender === 'female' ? 'women' : 'men'} at ${settings.bodyweight} ${settings.units}. Change</span></button>
     <div class="section-head"><h3>Weekly sets per muscle</h3></div>
     <div id="volumeRows" class="meter-list"></div>
     <p class="helper-text">Based on your plan and general effective-volume ranges. A guide, not a rule.</p>
   `;
 
-  $('#statBw').onchange = (e) => { const s = Storage.getSettings(); s.bodyweight = Number(e.target.value) || s.bodyweight; Storage.saveSettings(s); renderStatsTab(); };
-  $('#statGender').onchange = (e) => { const s = Storage.getSettings(); s.gender = e.target.value; Storage.saveSettings(s); renderStatsTab(); };
+  $('#statEdit').onclick = () => openBodySetup({ onDone: renderActiveTab });
 
   const cardsWrap = $('#tierCards');
   Standards.allLifts().forEach(lift => {
@@ -2936,13 +2370,15 @@ function renderSettingsTab() {
       <div class="theme-swatches" id="tagColorSwatches"></div>
       </div>
     </details>
-    <details class="fold" data-fold="Units and bodyweight"${state.openFolds['Units and bodyweight'] ? ' open' : ''}>
-      <summary>Units and bodyweight</summary>
+    <details class="fold" data-fold="You"${state.openFolds['You'] ? ' open' : ''}>
+      <summary>You</summary>
       <div class="fold-body">
       <div class="row">
         <div><label>Units</label><select id="setUnits"><option value="lb" ${s.units==='lb'?'selected':''}>lb</option><option value="kg" ${s.units==='kg'?'selected':''}>kg</option></select></div>
-        <div><label>Bodyweight</label><input id="setBw" type="number" value="${s.bodyweight}"></div>
+        <div><label>Bodyweight, ${s.units}</label><input id="setBw" type="number" inputmode="decimal" value="${s.bodyweight}"></div>
       </div>
+      <p class="helper-text">${Body.isComplete() ? `Age ${Body.age()}, ${Body.formatHeight()}.` : 'Age and height are missing.'}</p>
+      <button class="btn btn-sm" id="editBodyBtn">Edit age and height</button>
       </div>
     </details>
     <details class="fold" data-fold="Deload and test weeks"${state.openFolds['Deload and test weeks'] ? ' open' : ''}>
@@ -2955,16 +2391,6 @@ function renderSettingsTab() {
       <p class="helper-text">Deload weeks automatically lighten load and volume; peak weeks suggest a heavier, low-rep top set to re-test your working max.</p>
       </div>
     </details>
-    <details class="fold" data-fold="Tokens"${state.openFolds['Tokens'] ? ' open' : ''}>
-      <summary>Tokens</summary>
-      <div class="fold-body">
-      <div class="row">
-        <div><label>Tokens per workout</label><input id="setTokensWorkout" type="number" min="0" value="${s.tokensPerWorkout}"></div>
-        <div><label>Bonus tokens per PR</label><input id="setTokensPR" type="number" min="0" value="${s.tokensPerPR}"></div>
-      </div>
-      <p class="helper-text">Shared rate for everyone in the household — changing it here changes it for both of you.</p>
-      </div>
-    </details>
     <details class="fold" data-fold="Barbell, plates and sounds"${state.openFolds['Barbell, plates and sounds'] ? ' open' : ''}>
       <summary>Barbell, plates and sounds</summary>
       <div class="fold-body">
@@ -2974,7 +2400,7 @@ function renderSettingsTab() {
       </div>
       <div class="row">
         <div><label>Rest timer sound</label><select id="setRestSound"><option value="true" ${s.restTimerSound?'selected':''}>On</option><option value="false" ${!s.restTimerSound?'selected':''}>Off</option></select></div>
-        <div><label>Sound effects (gifts, PRs, jackpots)</label><select id="setSoundEffects"><option value="false" ${!s.soundEffects?'selected':''}>Off</option><option value="true" ${s.soundEffects?'selected':''}>On</option></select></div>
+        <div><label>Sound effects (gifts, PRs)</label><select id="setSoundEffects"><option value="false" ${!s.soundEffects?'selected':''}>Off</option><option value="true" ${s.soundEffects?'selected':''}>On</option></select></div>
       </div>
       </div>
     </details>
@@ -3039,20 +2465,9 @@ function renderSettingsTab() {
       <button class="btn btn-danger" id="wipeBtn">Erase all profiles &amp; data on this device</button>
       </div>
     </details>
-    <div style="text-align:center;padding:20px 0;">
-      <span id="secretCoinBtn" class="secret-coin-dot" title=""></span>
-    </div>
   `;
 
   $all('.fold', panel).forEach(d => d.addEventListener('toggle', () => { state.openFolds[d.dataset.fold] = d.open; }));
-
-  $('#secretCoinBtn').onclick = () => {
-    Storage.addTokens(10, 'Found a secret');
-    pushImmediate();
-    playChime('pr');
-    fireConfetti();
-    toast('🪙 +10 tokens — you found the secret.');
-  };
 
   const save = (mut) => { const cur = Storage.getSettings(); mut(cur); Storage.saveSettings(cur); toast('Saved.'); };
 
@@ -3077,10 +2492,12 @@ function renderSettingsTab() {
 
   renderLookPickers(renderSettingsTab);
 
-  $('#setUnits').onchange = e => save(s => s.units = e.target.value);
-  $('#setBw').onchange = e => save(s => s.bodyweight = Number(e.target.value) || s.bodyweight);
-  $('#setTokensWorkout').onchange = e => save(s => s.tokensPerWorkout = Math.max(0, Number(e.target.value) || 0));
-  $('#setTokensPR').onchange = e => save(s => s.tokensPerPR = Math.max(0, Number(e.target.value) || 0));
+  $('#setUnits').onchange = e => {
+    save(s => { s.bodyweight = Body.convertWeight(s.bodyweight, s.units, e.target.value); s.units = e.target.value; });
+    renderSettingsTab();
+  };
+  $('#setBw').onchange = e => { if (Number(e.target.value) > 0) { Storage.setBodyweight(Number(e.target.value)); toast('Saved.'); } };
+  $('#editBodyBtn').onclick = () => openBodySetup({ onDone: renderSettingsTab });
   $('#setAiEnabled').onchange = e => save(s => s.aiEnabled = e.target.value === 'true');
   $('#setAiKey').onchange = e => save(s => s.aiApiKey = e.target.value.trim());
   $('#testAiBtn').onclick = async () => {
@@ -3216,6 +2633,10 @@ const ICONS = {
   today: '<path d="M6.5 6v12M17.5 6v12M3 9v6M21 9v6M6.5 12h11"/>',
   plan: '<path d="M4 6h16M4 12h16M4 18h10"/>',
   progress: '<path d="M3 17l6-6 4 4 8-8"/>',
+  body: '<circle cx="12" cy="5" r="2.5"/><path d="M5 10.5c4.5 1.6 9.5 1.6 14 0M9.5 11.5V21M14.5 11.5V21M9.5 16h5"/>',
+  up: '<path d="M5 17L17 5M8 5h9v9"/>',
+  hold: '<path d="M4 12h15M13 6l6 6-6 6"/>',
+  down: '<path d="M5 7l12 12M8 19h9v-9"/>',
   together: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
   settings: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -3258,11 +2679,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   lastAutoSyncCheck = Date.now();
   await syncNow(false);
+  // Only ask once sync has had its chance to bring the answers in.
+  bodyAskReady = true;
   migrateThemeSettings();
   applyTheme();
   if (Storage.hasAnyProfile()) {
     migrateExercisesToLibrary();
     if (!hadProfile) switchTab('today');
+    askForBodyIfMissing();
   }
 });
 
