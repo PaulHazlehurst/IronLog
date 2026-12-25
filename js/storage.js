@@ -28,7 +28,7 @@ const DB = {
 
 const DAYS = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const MODES = ['dark', 'light', 'night'];
-const STYLES = ['iron', 'pink', 'neon', 'sunset', 'forest', 'holiday', 'winter', 'sabrina', 'taylor'];
+const STYLES = ['iron', 'girly', 'neon', 'pink', 'sunset', 'forest', 'holiday', 'winter', 'sabrina', 'taylor'];
 const FONT_STYLES = ['modern', 'playful', 'classic', 'handwritten'];
 
 // Old versions stored one combined "theme" string. Splits it into a

@@ -13,8 +13,11 @@ and the main button. Lists and everything else stay neutral.
 - **Exercise pictures** — lists show the equipment, and barbell lifts
   show the plates that go on for your next target.
 - **Workout done** — loads one plate for each exercise you finished.
-- **Accent styles** — picking one (Pink, Forest and so on) still replaces
-  all the section colors. A few were darkened so text on them is readable.
+- **Themes** — Settings, Appearance has Iron, Girly (pastels, hearts and a
+  bow, in light or dark) and Neon (glowing outlines, always dark). Neon used
+  to be a single purple accent.
+- **One color everywhere** — Pink, Forest and so on still replace all the
+  section colors. A few were darkened so text on them is readable.
 
 For changes: section colors are the `--sec` tokens in `css/style.css`, and
 anything inside `.hero` picks up matching text and button colors by itself.

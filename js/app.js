@@ -64,16 +64,15 @@ function avatarFor(name) {
 
 function fmtWeight(w, unit) { return `${w}${unit}`; }
 
-const MODE_BG_COLORS = { dark: '#1D2023', light: '#EEF0F1', night: '#000000' };
 
 function applyTheme() {
   const s = Storage.getSettings();
-  const mode = s.mode || 'dark';
+  const mode = s.style === 'neon' ? 'dark' : s.mode || 'dark'; // Neon has no light version
   document.documentElement.dataset.mode = mode;
   document.documentElement.dataset.style = s.style || 'iron';
   document.documentElement.dataset.font = s.fontStyle || 'modern';
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-  if (themeColorMeta) themeColorMeta.setAttribute('content', MODE_BG_COLORS[mode] || MODE_BG_COLORS.dark);
+  if (themeColorMeta) themeColorMeta.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
   applyAmbientEffect();
 }
 
@@ -196,25 +195,42 @@ function renderProfilePanel() {
   if (settingsBtn) settingsBtn.onclick = () => { panel.style.display = 'none'; switchTab('settings'); };
 }
 
-// Accent, font, avatar and background pickers, shown in Settings.
+const THEMES = { iron: 'Iron', girly: 'Girly', neon: 'Neon' };
+
+// Theme, font, avatar and background pickers, shown in Settings.
 function renderLookPickers(rerender) {
   const settings = Storage.getSettings();
+  const pickStyle = t => {
+    Storage.saveSettings({ style: t, stylesTried: [...new Set([...(settings.stylesTried || []), t])] });
+    applyTheme();
+    pushImmediate();
+    rerender();
+  };
+  const option = (t, className, label) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = className + ((settings.style || 'iron') === t ? ' active' : '');
+    b.setAttribute('aria-pressed', (settings.style || 'iron') === t);
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    b.onclick = () => pickStyle(t);
+    return b;
+  };
+  // Each card is drawn with the theme's own colors, so it shows what you'd get.
+  const cardWrap = $('#themeCards');
+  if (cardWrap) Object.entries(THEMES).forEach(([t, label]) => {
+    const card = option(t, 'theme-card', label);
+    const mode = t === 'neon' ? 'dark' : settings.mode || 'dark';
+    card.innerHTML = `<span data-style="${t}" data-mode="${mode}"><b class="theme-sample">185</b>
+      <em>${Object.keys(NAV_GROUPS).map(g => `<i data-style="${t}" data-mode="${mode}" data-section="${g}"></i>`).join('')}</em></span>${label}`;
+    cardWrap.appendChild(card);
+  });
   const swatchWrap = $('#themeSwatches');
   if (swatchWrap) {
-    const plates = ['green', 'blue', 'yellow', 'red', 'white'].map((c, i) => `var(--plate-${c}) ${i * 20}% ${i * 20 + 20}%`).join(', ');
-    const swatchColors = { iron: `conic-gradient(${plates})`, pink: '#B8346F', sunset: '#BF4226', neon: '#9238D6', forest: '#5EBF63', holiday: '#C23630', winter: '#6FC3E8', sabrina: '#C81F3C', taylor: '#C9A227' };
-    STYLES.forEach(t => {
-      const sw = document.createElement('div');
-      sw.className = 'theme-swatch' + (settings.style === t ? ' active' : '');
-      sw.style.background = swatchColors[t];
-      sw.title = t === 'iron' ? 'Iron (default)' : t.charAt(0).toUpperCase() + t.slice(1);
-      sw.onclick = () => {
-        const tried = [...new Set([...(settings.stylesTried || []), t])];
-        Storage.saveSettings({ style: t, stylesTried: tried });
-        applyTheme();
-        pushImmediate();
-        rerender();
-      };
+    const swatchColors = { pink: '#B8346F', sunset: '#BF4226', forest: '#5EBF63', holiday: '#C23630', winter: '#6FC3E8', sabrina: '#C81F3C', taylor: '#C9A227' };
+    Object.entries(swatchColors).forEach(([t, color]) => {
+      const sw = option(t, 'theme-swatch', t.charAt(0).toUpperCase() + t.slice(1));
+      sw.style.background = color;
       swatchWrap.appendChild(sw);
     });
   }
@@ -2165,10 +2181,12 @@ function renderSettingsTab() {
     <details class="fold" data-fold="Appearance"${state.openFolds['Appearance'] ? ' open' : ''}>
       <summary>Appearance</summary>
       <div class="fold-body">
-      <label>Mode</label>
-      <div class="segmented" id="modeToggleRow"></div>
-      <label>Accent</label>
+      <label>Theme</label>
+      <div class="theme-cards" id="themeCards"></div>
+      <label>Or one color everywhere</label>
       <div class="theme-swatches" id="themeSwatches"></div>
+      <label>Mode</label>
+      ${s.style === 'neon' ? '<p>Neon is always dark.</p>' : '<div class="segmented" id="modeToggleRow"></div>'}
       <label>Font</label>
       <div class="builder-chip-group" id="fontSwatches"></div>
       <label>Background effect</label>
@@ -2291,7 +2309,7 @@ function renderSettingsTab() {
     { key: 'night', label: 'Night' }
   ];
   const modeWrap = $('#modeToggleRow');
-  MODE_OPTIONS.forEach(m => {
+  if (modeWrap) MODE_OPTIONS.forEach(m => {
     const btn = document.createElement('button');
     btn.className = (s.mode || 'dark') === m.key ? 'active' : '';
     btn.textContent = m.label;
