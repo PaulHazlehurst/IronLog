@@ -30,6 +30,51 @@ against your target. Everything is in `js/food.js`.
 - **Saved data** — `food` inside the profile's `body`, kept for 60 days and
   synced like your measurements. Nothing older was changed.
 
+## Private logins, safer sync and phone reminders (Supabase)
+
+Settings, Your login. Each person signs in, and only they can open their
+workouts and body data. This replaces the GitHub Gist, which anyone with
+the link could read.
+
+- **The phone stays the main copy.** The app reads and writes
+  localStorage as before and syncs when it can, so it works offline or
+  with the free project paused. Changes wait and go up later.
+- **Two devices no longer overwrite each other.** A profile is synced as
+  many small records (a workout, a weigh-in, a setting). Only edits to the
+  very same record can clash; then the last device to sync wins, and an
+  edit always beats a deletion.
+- **Moving in** picks up the newest Gist copy, keeps a full copy on the
+  phone (downloadable in Settings), uploads, then reads everything back to
+  compare. From then on that device never touches the Gist. Signing out
+  offers a way back to it.
+- **Never sent:** cycle data, daily check-ins and "This hurt" marks
+  (`ih_private`), and the Gemini key.
+- **Shared by both people:** the days-together date, the old posts, names,
+  and the rewards card. "Copy my plan" is now "Send my plan": the other
+  person accepts it first.
+- **Reminders** go out at a time you pick, on days with a workout planned,
+  unless one is logged. On iPhone the app has to be on the home screen.
+
+Code: `js/cloud.js` (sync), `js/login.js` (screens), `js/reminders.js`,
+and `supabase/` (tables, access rules, the reminder function).
+
+**Setting up a Supabase project:** run the files in `supabase/migrations`
+in order (put your project's address in the second one), deploy
+`supabase/functions/reminders` with JWT checks off, put the project URL
+and publishable key in `js/cloud-config.js`, and turn off *Confirm email*
+under Authentication, because the built-in mailer only reaches the project
+owner. New logins need the code from
+`select invite_code from private.config`. The previous version of any
+changed record stays in `private.record_history` for 90 days, since the
+free plan has no backups.
+
+## New fonts: Bebas Neue and Barlow
+
+Titles and big numbers use Bebas Neue; everything you read uses Barlow,
+because Bebas only has capitals. They replace Archivo and are bundled in
+`fonts/`, so they work offline. Playful, Classic and Handwritten still
+change the titles (Settings, Appearance).
+
 ## Strength ranks and lift goals
 
 **Ranks** (Progress, Strength): Bronze, Silver, Gold, Platinum, Diamond,
@@ -201,8 +246,8 @@ colors, from the plates you own in Settings. It lives in
 
 **Look** — the default style no longer has an accent hue, so the plates
 and status colors are the only color on screen. All the other styles,
-modes and fonts still work. The Archivo font (SIL Open Font License) is
-bundled in `fonts/`, so it also works offline.
+modes and fonts still work. The fonts (SIL Open Font License) are
+bundled in `fonts/`, so they also work offline.
 
 **Also fixed** — bodyweight sets (vacation mode) can be saved at weight 0.
 
@@ -330,18 +375,12 @@ No build step, no dependencies to install — it's plain HTML/CSS/JS.
 
 ## Where your data lives
 
-Everything (plan, logs, settings) is stored in **this browser's
-localStorage**, on this device only. There's no server or database behind
-it. That means:
-
-- It's private by default — nothing leaves your device except optional AI
-  calls (see below).
-- It does **not** sync across devices or browsers on its own.
-- Clearing your browser's site data/cache will erase it.
-
-Use **Settings → Export backup** regularly (a `.json` file downloads to your
-device) and **Import backup** to restore or move it to another
-browser/device.
+Everything is stored in **this browser's localStorage** first. With a login
+(Settings, Your login) it also syncs to a private database, except cycle
+data and "This hurt" marks, which stay on the device. Without one, nothing
+leaves the device apart from optional AI calls and the older GitHub sync.
+Clearing site data erases what hasn't been synced, so without a login use
+**Settings, Backup** now and then.
 
 ## Home hub, notifications & profile colors
 
