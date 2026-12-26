@@ -1,11 +1,31 @@
 # Iron Log — personal workout hub
 
+## Four tabs, a weekly recap and a streak freeze
+
+The Together tab is gone. The day count moved to Today and everything
+else in it was taken out: feed, photos, gifts, garden, Reasons why,
+monthly comparison, shared streak, water, reading and study.
+
+- **Nothing was deleted** — old posts, photos, books and study logs stay
+  in storage and in sync. Settings, Backup opens the old posts and photos.
+- **Cardio** — logged from Today, under your exercises, on any day.
+- **Weekly recap** — from Monday, Today shows last week: workouts done
+  against the plan, lifts that went up and one thing to focus on. It goes
+  away once opened; tap the streak to see it again.
+- **Streak freeze** — one missed week doesn't break the streak. The freeze
+  comes back after four training weeks. A week that isn't over yet no
+  longer shows the streak as zero.
+
+For changes: all of this is in `js/week.js`, and the streak rule is
+`Consistency.streak` in `js/storage.js`. It's worked out from the logs, so
+there's nothing extra to sync.
+
 ## A color for every section
 
-Each of the five tabs takes the color of a competition plate: Today is
-white (black in light mode), Plan green, Progress blue, Body yellow,
-Together red. One filled panel per screen carries it, along with the nav
-and the main button. Lists and everything else stay neutral.
+Each tab takes the color of a competition plate: Today is white (black in
+light mode), Plan green, Progress blue, Body yellow. One filled panel per
+screen carries it, along with the nav and the main button. Lists and
+everything else stay neutral.
 
 - **Plate gauge** — the ring in a panel is a plate seen from the front.
   Every rim segment is real: lifts going up, days on target, muscles
