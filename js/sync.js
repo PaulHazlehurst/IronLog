@@ -1,5 +1,6 @@
 /* ============================================================
-   SYNC — cross-device sync via a private GitHub Gist
+   SYNC — the older cross-device sync, through a GitHub Gist.
+   Used only until a device moves to a login (js/cloud.js).
    ------------------------------------------------------------
    SAFETY MODEL: each profile lives in its OWN file inside the
    Gist (profile__<slug>.json). A device only ever WRITES the
@@ -79,7 +80,11 @@ const Sync = {
     return [...byId.values()].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
   },
 
+  // Once this device has moved to a login, the Gist is left exactly as it is.
+  retired() { return Cloud.linked(); },
+
   async push() {
+    if (Sync.retired()) return { ok: false, message: 'GitHub sync is off. Your login does this now.' };
     const device = getDeviceRaw();
     if (!device.githubToken) return { ok: false, message: 'No GitHub token set.' };
     const activeName = Profiles.activeName();
@@ -160,6 +165,7 @@ const Sync = {
   },
 
   async pull() {
+    if (Sync.retired()) return { ok: false, message: 'GitHub sync is off. Your login does this now.' };
     const device = getDeviceRaw();
     if (!device.githubToken) return { ok: false, message: 'No GitHub token set.' };
     if (Sync.isBusy) return { ok: false, message: 'Sync already in progress.' };
@@ -262,6 +268,7 @@ const Sync = {
   },
 
   async pushSingleProfile(profileName) {
+    if (Sync.retired()) return { ok: false };
     const device = getDeviceRaw();
     if (!device.githubToken || !device.githubGistId) return { ok: false };
     try {

@@ -202,6 +202,9 @@ const Profiles = {
     migrateLegacyIfNeeded(); migrateThemeSettings();
     const device = getDeviceRaw();
     const names = Profiles.list();
+    // With a login, this device shows that person's profile.
+    const mine = Cloud.state()?.profile;
+    if (mine && names.includes(mine)) return mine;
     if (device.activeProfile && names.includes(device.activeProfile)) return device.activeProfile;
     return names[0] || '';
   },
@@ -242,6 +245,7 @@ const Profiles = {
     shared.deletedProfiles = [...new Set([...(shared.deletedProfiles || []), oldName])];
     saveJSON(DB.SHARED, shared);
     if (wasActive) Profiles.setActive(newName);
+    Cloud.onRename(oldName, newName);
     const priv = loadJSON(DB.PRIVATE, {});
     if (priv[oldName]) { priv[newName] = priv[oldName]; delete priv[oldName]; saveJSON(DB.PRIVATE, priv); }
     notifyChanged();
@@ -351,7 +355,7 @@ const Storage = {
   saveLogs(logs) { Profiles.updateActive(p => p.logs = logs); notifyChanged(); },
   addLog(entry) {
     const logs = Storage.getLogs();
-    logs.push(entry);
+    logs.push({ id: uid(), ...entry });
     Storage.saveLogs(logs);
   },
 
@@ -426,13 +430,7 @@ const Storage = {
       profile: data,
       shared: { ...defaultShared(), ...loadJSON(DB.SHARED, {}), aiApiKey: '' }
     };
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `iron-log-${(name || 'profile').replace(/\s+/g, '-')}-${bundle.exportedAt.slice(0,10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadJSON(bundle, `iron-log-${(name || 'profile').replace(/\s+/g, '-')}-${bundle.exportedAt.slice(0,10)}.json`);
   },
 
   importAll(json) {
@@ -441,9 +439,9 @@ const Storage = {
       if (bundle.version === 2 && bundle.profile) {
         const profiles = getAllProfilesRaw();
         let name = bundle.profileName || 'Imported';
-        let finalName = name;
+        let finalName = Cloud.state()?.profile || name; // a login has one profile, so it's replaced
         let i = 2;
-        while (profiles[finalName]) { finalName = `${name} (${i})`; i++; }
+        while (!Cloud.linked() && profiles[finalName]) { finalName = `${name} (${i})`; i++; }
         profiles[finalName] = bundle.profile;
         saveAllProfilesRaw(profiles);
         Profiles.setActive(finalName);
@@ -609,8 +607,9 @@ const Storage = {
   },
 
   wipeAll() {
-    [DB.PROFILES, DB.SHARED, DB.DEVICE, DB.PRIVATE, DB.TODAY_DRAFT, DB.LEGACY_PLAN, DB.LEGACY_LOGS, DB.LEGACY_SETTINGS, DB.LEGACY_CYCLE, DB.LEGACY_WEEK_OVERRIDES, LAST_CHANGE_KEY]
+    [DB.PROFILES, DB.SHARED, DB.DEVICE, DB.PRIVATE, DB.TODAY_DRAFT, DB.LEGACY_PLAN, DB.LEGACY_LOGS, DB.LEGACY_SETTINGS, DB.LEGACY_CYCLE, DB.LEGACY_WEEK_OVERRIDES, LAST_CHANGE_KEY, CLOUD_STATE, CLOUD_SESSION, CLOUD_CARDS, REMINDER_STATE]
       .forEach(k => localStorage.removeItem(k));
+    indexedDB.deleteDatabase('iron-log-old-copy');
   },
 
   /* ---------------- OLD POSTS ---------------- */
@@ -625,6 +624,15 @@ const Storage = {
     return (shared.keepsakes || []).slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   }
 };
+
+function downloadJSON(value, filename) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);

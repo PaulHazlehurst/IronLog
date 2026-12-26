@@ -1039,3 +1039,8 @@ label.spaced { margin-top: 18px; }
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------------- LOGIN ---------------- */
+.login-form label { margin-top: 14px; }
+.form-error:empty { display: none; }
+.form-error { margin-top: 12px; color: var(--danger); font-weight: 600; }
