@@ -1066,7 +1066,7 @@ label.spaced { margin-top: 18px; }
 .player-how { margin-top: 12px; font-size: 18px; }
 .player-body .player-time { margin-top: auto; margin-bottom: 0; text-align: center; flex-shrink: 0; }
 .player-state { color: var(--text-dim); font-size: 17px; font-weight: 600; }
-.player-clock { font-family: var(--font-display); font-size: clamp(84px, 30vw, 132px); font-weight: 800; line-height: 1.05; }
+.player-clock { font-family: var(--font-display); font-size: clamp(84px, 30vw, 132px); font-weight: 800; margin-top: 6px; line-height: 1.1; }
 .player-bar { height: 8px; margin-top: 12px; border-radius: 4px; background: var(--border); overflow: hidden; }
 .player-bar i { display: block; height: 100%; background: var(--text); transform-origin: left; }
 .player-next { margin-top: 16px; min-height: 24px; color: var(--text-dim); text-align: center; }
