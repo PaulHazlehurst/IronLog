@@ -1,5 +1,5 @@
 /* ============================================================
-   FOOD — what you ate today: scanned, searched or typed in
+   FOOD — a diary of each day, meal by meal
    ------------------------------------------------------------
    Product numbers come from Open Food Facts, a database anyone can
    edit, so entries can be missing, half empty or wrong. Rules here:
@@ -32,10 +32,12 @@ const Food = {
   // what was eaten and protein is null when unknown. A scanned or searched food
   // also has { src: 'off' | 'usda', code, amount, portions: [[label, amount]],
   // per: { amount, unit, kcal, protein } }, so the amount can be changed later.
-  today() { return (Storage.getBody().food || {})[isoDate()] || []; },
+  day: null, // The day on screen, or null for today, so it moves on at midnight.
+  date() { return Food.day || isoDate(); },
+  entries() { return (Storage.getBody().food || {})[Food.date()] || []; },
   save(entry) {
     Storage.updateBody(b => {
-      const oldest = daysAgo(FOOD_DAYS_KEPT), day = isoDate();
+      const oldest = daysAgo(FOOD_DAYS_KEPT), day = Food.date();
       const food = Object.fromEntries(Object.entries(b.food || {}).filter(([d]) => d >= oldest));
       const list = food[day] || [];
       food[day] = list.some(e => e.id === entry.id) ? list.map(e => (e.id === entry.id ? entry : e)) : [...list, entry];
@@ -43,7 +45,7 @@ const Food = {
     });
   },
   remove(id) {
-    Storage.updateBody(b => { b.food = { ...b.food, [isoDate()]: Food.today().filter(e => e.id !== id) }; });
+    Storage.updateBody(b => { b.food = { ...b.food, [Food.date()]: Food.entries().filter(e => e.id !== id) }; });
   },
   mealNow() {
     const h = new Date().getHours();
@@ -242,37 +244,49 @@ const Food = {
   },
 
   /* ---------------- SCREENS ---------------- */
-  sectionHTML(target) {
-    const list = Food.today(), sum = Food.totals(list);
+  // The day, what's left of the target, then every meal with its own total.
+  diaryHTML(target) {
+    const list = Food.entries(), sum = Food.totals(list), day = Food.date(), isToday = day === isoDate();
     const left = target.kcal - sum.kcal;
+    const label = isToday ? 'Today' : day === daysAgo(1) ? 'Yesterday' : new Date(day + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' });
     const row = e => `<button class="ex-item" data-food="${escapeHtml(e.id)}">
           <span class="ex-item-main"><strong>${escapeHtml(e.name)}</strong><span>${e.per ? Food.amountLabel(e.amount, e.per.unit) : 'Typed in'}</span></span>
           <span class="ex-item-target"><strong>${e.kcal.toLocaleString()} kcal</strong><span>${e.protein === null ? 'protein unknown' : `${e.protein} g protein`}</span></span></button>`;
-    const meals = Object.entries(MEALS).map(([k, label]) => [label, list.filter(e => (MEALS[e.meal] ? e.meal : 'snack') === k)]).filter(([, l]) => l.length);
-    const meter = (label, have, want, unit, atLeast) => `<div class="food-meter"><div><span>${label}</span><strong>${have.toLocaleString()} <small>of ${atLeast ? 'at least ' : ''}${want.toLocaleString()} ${unit}</small></strong></div>
+    const meter = (name, have, want, unit) => `<div class="food-meter"><div><span>${name}</span><strong>${have.toLocaleString()} <small>of ${want.toLocaleString()} ${unit}</small></strong></div>
       <div class="food-track"><i style="width:${Math.min(100, have / want * 100)}%"></i></div></div>`;
-    return `<div class="section-head"><h3>Eaten today</h3>${list.length ? `<span>${left >= 0 ? `${left.toLocaleString()} kcal left` : `${(-left).toLocaleString()} kcal over`}</span>` : ''}</div>
-      ${list.length ? `<div class="food-meters">${meter('Calories', sum.kcal, target.kcal, 'kcal')}${meter('Protein', sum.protein, target.protein, 'g', true)}</div>
-        ${sum.unknownProtein ? `<p class="helper-text warn-text">${sum.unknownProtein === 1 ? 'One food has' : `${sum.unknownProtein} foods have`} no protein value, so your real total is higher.</p>` : ''}
-        ${meals.map(([label, l]) => `<div class="meal-head"><h4>${label}</h4><span>${Food.totals(l).kcal.toLocaleString()} kcal</span></div><div class="ex-list">${l.map(row).join('')}</div>`).join('')}`
-      : '<p class="helper-text">Optional. Scan a pack or search for a food to see how much of your target is left.</p>'}
-      <div class="btn-pair food-add"><button class="btn" id="foodScan">Scan a barcode</button><button class="btn" id="foodAdd">Search foods</button></div>`;
+    return `<div class="day-nav"><button class="icon-btn" id="dayBack" aria-label="The day before"${day <= daysAgo(FOOD_DAYS_KEPT) ? ' disabled' : ''}>${icon('back')}</button>
+        <h2 aria-live="polite">${label}</h2>
+        <button class="icon-btn" id="dayNext" aria-label="The day after"${isToday ? ' disabled' : ''}>${icon('next')}</button></div>
+      <section class="hero food-hero">
+        <h2>${left >= 0 ? 'Calories left' : 'Calories over'}</h2>
+        <div class="big-weight">${Math.abs(left).toLocaleString()}<small>kcal</small></div>
+        ${target.underweight ? '<p class="warn-text">You’re already light for your height, so this holds your weight instead of cutting it.</p>' : ''}
+        <div class="food-meters">${meter('Eaten', sum.kcal, target.kcal, 'kcal')}${meter('Protein', sum.protein, target.protein, 'g or more')}</div>
+        ${sum.unknownProtein ? `<p>${sum.unknownProtein === 1 ? 'One food has' : `${sum.unknownProtein} foods have`} no protein value, so your real total is higher.</p>` : ''}
+      </section>
+      ${Object.entries(MEALS).map(([k, name]) => {
+        const foods = list.filter(e => (MEALS[e.meal] ? e.meal : 'snack') === k);
+        return `<section class="ex-list meal"><div class="meal-head"><h3>${name}</h3>${foods.length ? `<strong>${Food.totals(foods).kcal.toLocaleString()} kcal</strong>` : ''}</div>
+          ${foods.map(row).join('')}<button class="meal-add" data-add="${k}" aria-label="Add food to ${name.toLowerCase()}">${icon('plus')}Add food</button></section>`;
+      }).join('')}`;
   },
   amountLabel(amount, unit) { return unit === 'serving' ? `${amount} ${amount === 1 ? 'serving' : 'servings'}` : `${amount} ${unit}`; },
 
   wire(panel, rerender) {
     const done = message => { toast(message); rerender(); };
-    $('#foodScan', panel).onclick = () => Food.openScanner(done);
-    $('#foodAdd', panel).onclick = () => Food.openSearch(done);
+    const move = by => { const d = new Date(Food.date() + 'T12:00:00'); d.setDate(d.getDate() + by); const to = isoDate(d); Food.day = to >= isoDate() ? null : to; rerender(); };
+    $('#dayBack', panel).onclick = () => move(-1);
+    $('#dayNext', panel).onclick = () => move(1);
+    $all('[data-add]', panel).forEach(b => b.onclick = () => Food.openSearch(done, b.dataset.add));
     $all('[data-food]', panel).forEach(b => b.onclick = () => {
-      const entry = Food.today().find(e => e.id === b.dataset.food);
+      const entry = Food.entries().find(e => e.id === b.dataset.food);
       if (!entry) return;
       if (!entry.per) { Food.openTyped(done, entry); return; }
       openSheetModal('Change this food', (el, close) => Food.productForm(el, close, entry, done, { entry }));
     });
   },
 
-  openScanner(done) {
+  openScanner(done, meal) {
     openSheetModal('Scan a barcode', (el, close) => {
       el.innerHTML = `
         <div class="scan-view"><video playsinline muted></video><span></span></div>
@@ -285,12 +299,12 @@ const Food = {
       const go = async code => {
         const mine = Food.recent().find(e => e.code === code && e.protein !== null);
         el.innerHTML = '<p class="empty-state" role="status">Looking it up…</p>';
-        if (mine) { Food.productForm(el, close, mine, done, { note: 'These are your numbers from last time.' }); return; }
+        if (mine) { Food.productForm(el, close, mine, done, { meal, note: 'These are your numbers from last time.' }); return; }
         const found = await Food.lookup(code);
         if (!el.isConnected) return;
         const blank = { code, name: '', per: { amount: 100, unit: 'g', kcal: null, protein: null } };
-        if (found.product) Food.productForm(el, close, found.product, done);
-        else Food.productForm(el, close, blank, done, { warn: found.missing
+        if (found.product) Food.productForm(el, close, found.product, done, { meal });
+        else Food.productForm(el, close, blank, done, { meal, warn: found.missing
           ? 'Open Food Facts doesn’t have this product. Copy the numbers from the label, for 100 g or for one serving, and the app will know it next time.' : found.problem,
           retry: found.missing ? null : () => go(code) });
       };
@@ -313,7 +327,7 @@ const Food = {
   },
 
   // One product: how much you had, and the label numbers it's worked out from.
-  productForm(el, close, p, done, { entry = null, note = '', warn = '', retry = null } = {}) {
+  productForm(el, close, p, done, { entry = null, meal = entry?.meal, note = '', warn = '', retry = null } = {}) {
     const { per } = p, unit = per.unit;
     const gaps = [per.kcal === null && 'calories', per.protein === null && 'protein'].filter(Boolean);
     const warnings = [
@@ -333,14 +347,14 @@ const Food = {
         <label class="spaced" for="fdAmount">How much you had, ${unit === 'serving' ? 'servings' : unit}</label>
         <input id="fdAmount" type="number" inputmode="decimal" step="any" min="0" value="${p.amount || (unit === 'serving' ? 1 : p.portions?.[0]?.[1] || 100)}">
         ${chips.length ? `<div class="builder-chip-group">${chips.map(([l, v]) => `<button type="button" class="builder-chip" data-amount="${v}">${escapeHtml(l)}, ${v} ${unit}</button>`).join('')}</div>` : ''}
-        ${Food.mealPickerHTML(entry?.meal)}
+        ${Food.mealPickerHTML(meal)}
         <h3 class="sheet-sub">${p.src === 'usda' ? 'Average values' : 'On the label'}${unit === 'serving' ? ', per serving' : ''}</h3>
         <div class="row trio">${unit === 'serving' ? '' : `<div><label for="fdPer">Per, ${unit}</label><input id="fdPer" type="number" inputmode="decimal" step="any" min="0" value="${per.amount}"></div>`}
           <div><label for="fdKcal">Calories</label><input id="fdKcal" type="number" inputmode="decimal" step="any" min="0" value="${value(per.kcal)}" placeholder="Missing"></div>
           <div><label for="fdProtein">Protein, g</label><input id="fdProtein" type="number" inputmode="decimal" step="any" min="0" value="${value(per.protein)}" placeholder="Missing"></div></div>
         <p class="food-total" role="status"></p>
         <p class="form-error" role="alert"></p>
-        <button class="btn btn-primary btn-big">${entry ? 'Save' : 'Add to today'}</button>
+        <button class="btn btn-primary btn-big">${entry ? 'Save' : 'Add food'}</button>
         ${entry ? '<button type="button" class="btn btn-big food-remove">Remove</button>' : ''}
       </form>
       ${p.src ? `<p class="helper-text">${p.src === 'off' && !entry ? 'Anyone can edit these entries, so check them against the label. ' : ''}${Food.CREDIT[p.src]}</p>` : ''}`;
@@ -364,20 +378,25 @@ const Food = {
       const name = $('#fdName', el).value.trim(), now = current();
       const error = !name ? 'Give it a name.' : !now.amount ? 'Enter how much you had.' : !now.per.amount ? `Enter how many ${unit} the label numbers are for.` : now.per.kcal === null ? 'Enter the calories from the label.' : '';
       if (error) { $('.form-error', el).textContent = error; return; }
+      const meal = Food.pickedMeal(el);
       Food.save({
-        id: entry?.id || uid(), meal: Food.pickedMeal(el), name, ...(p.src ? { src: p.src } : {}), ...(p.code ? { code: p.code } : {}),
+        id: entry?.id || uid(), meal, name, ...(p.src ? { src: p.src } : {}), ...(p.code ? { code: p.code } : {}),
         amount: now.amount, per: now.per, ...Food.scale(now.per, now.amount), ...(p.portions?.length ? { portions: p.portions } : {})
       });
       close();
-      done(entry ? 'Saved.' : now.per.protein === null ? 'Added, without a protein value.' : 'Added to today.');
+      done(entry ? 'Saved.' : now.per.protein === null ? 'Added, without a protein value.' : Food.addedTo(meal));
     };
   },
 
-  openSearch(done) {
-    openSheetModal('Add a food', (el, close) => {
-      el.innerHTML = `<input id="fsQuery" type="search" placeholder="Search, for example chicken breast" aria-label="Search foods" autocomplete="off"><div id="fsResults"></div>
-        <button class="btn btn-big fs-own">Type the numbers in yourself</button>`;
-      const box = $('#fsQuery', el), out = $('#fsResults', el), mine = Food.recent();
+  addedTo(meal) { return `Added to ${MEALS[meal].toLowerCase()}.`; },
+
+  openSearch(done, meal) {
+    openSheetModal(`Add to ${MEALS[meal].toLowerCase()}`, (el, close) => {
+      el.innerHTML = `<input id="fsQuery" type="search" placeholder="Search, for example chicken breast" aria-label="Search foods" autocomplete="off">
+        <div class="btn-pair"><button class="btn" id="fsScan">Scan a barcode</button><button class="btn fs-own">Type it in</button></div>
+        <div id="fsResults"></div>`;
+      const box = $('#fsQuery', el), out = $('#fsResults', el), 
+        mine = Food.recent().sort((a, b) => (b.meal === meal) - (a.meal === meal)); // what you usually have for this meal first
       let foods = [], failed = false;
       const row = (f, own, i) => {
         const v = own ? f : f.per;
@@ -389,32 +408,32 @@ const Food = {
         out.innerHTML = `${own.length ? `<h3 class="sheet-sub">Have it again</h3>${own.map((f, i) => row(f, true, i)).join('')}` : ''}
           ${found.length ? `<h3 class="sheet-sub">Foods</h3>${found.map((f, i) => row(f, false, i)).join('')}<p class="helper-text">${Food.CREDIT.usda}</p>` : ''}
           ${q && !found.length && !own.length ? `<p class="empty-state">${failed ? 'The food list didn’t load. Check your connection.' : foods.length ? 'Nothing matches. Try a simpler word, such as “rice”.' : 'Loading the food list…'}</p>` : ''}`;
-        $all('[data-found]', out).forEach(b => b.onclick = () => Food.productForm(el, close, found[b.dataset.found], done));
+        $all('[data-found]', out).forEach(b => b.onclick = () => Food.productForm(el, close, found[b.dataset.found], done, { meal }));
         $all('[data-own]', out).forEach(b => b.onclick = () => {
-          const meal = Food.mealNow();
           Food.save({ ...own[b.dataset.own], id: uid(), meal });
           close();
-          done(`Added to ${MEALS[meal].toLowerCase()}.`);
+          done(Food.addedTo(meal));
         });
       };
       box.oninput = show;
       show();
       Food.loadList().then(l => { foods = l; }, () => { failed = true; }).then(() => { if (box.isConnected) show(); });
-      $('.fs-own', el).onclick = () => { const name = box.value.trim(); close(); Food.openTyped(done, null, name); };
+      $('#fsScan', el).onclick = () => { close(); Food.openScanner(done, meal); };
+      $('.fs-own', el).onclick = () => { const name = box.value.trim(); close(); Food.openTyped(done, null, name, meal); };
     });
   },
 
   // A food you know the numbers for.
-  openTyped(done, entry = null, name = '') {
+  openTyped(done, entry = null, name = '', meal = entry?.meal) {
     openSheetModal(entry ? 'Change this food' : 'Type a food', (el, close) => {
       el.innerHTML = `
         <form novalidate>
           <label for="ftName">Food</label><input id="ftName" maxlength="80" autocomplete="off" value="${escapeHtml(entry?.name || name)}" placeholder="Chicken and rice">
           <div class="row"><div><label for="ftKcal">Calories, kcal</label><input id="ftKcal" type="number" inputmode="numeric" min="0" step="any" value="${entry ? entry.kcal : ''}"></div>
             <div><label for="ftProtein">Protein, g (if you know it)</label><input id="ftProtein" type="number" inputmode="decimal" min="0" step="any" value="${entry?.protein ?? ''}"></div></div>
-          ${Food.mealPickerHTML(entry?.meal)}
+          ${Food.mealPickerHTML(meal)}
           <p class="form-error" role="alert"></p>
-          <button class="btn btn-primary btn-big">${entry ? 'Save' : 'Add to today'}</button>
+          <button class="btn btn-primary btn-big">${entry ? 'Save' : 'Add food'}</button>
           ${entry ? '<button type="button" class="btn btn-big food-remove">Remove</button>' : ''}
         </form>`;
       Food.wireMealPicker(el);
@@ -424,9 +443,10 @@ const Food = {
         const name = $('#ftName', el).value.trim(), kcal = $('#ftKcal', el).value.trim(), protein = $('#ftProtein', el).value.trim();
         const error = !name ? 'Give it a name.' : kcal === '' || !(Number(kcal) >= 0) ? 'Enter the calories.' : protein !== '' && !(Number(protein) >= 0) ? 'Check the protein.' : '';
         if (error) { $('.form-error', el).textContent = error; return; }
-        Food.save({ id: entry?.id || uid(), meal: Food.pickedMeal(el), name, kcal: Math.round(Number(kcal)), protein: protein === '' ? null : Math.round(Number(protein) * 10) / 10 });
+        const picked = Food.pickedMeal(el);
+        Food.save({ id: entry?.id || uid(), meal: picked, name, kcal: Math.round(Number(kcal)), protein: protein === '' ? null : Math.round(Number(protein) * 10) / 10 });
         close();
-        done(entry ? 'Saved.' : 'Added to today.');
+        done(entry ? 'Saved.' : Food.addedTo(picked));
       };
     });
   }

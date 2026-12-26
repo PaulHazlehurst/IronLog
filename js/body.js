@@ -300,19 +300,17 @@ function renderFuelTab() {
   }
 
   const s = Storage.getSettings(), body = Storage.getBody(), t = Fuel.target(), check = Fuel.check(t.goal);
-  const ateToday = !!body.onTarget[isoDate()];
+  const day = Food.date(), isToday = day === isoDate(), ate = !!body.onTarget[day];
   const onTarget = Fuel.daysOnTarget(7);
   panel.innerHTML = `
+    ${Food.diaryHTML(t)}
+    <div class="target-days">
+      ${Plate.face(Array.from({ length: 7 }, (_, i) => (body.onTarget[daysAgo(6 - i)] ? 'on' : 'off')), onTarget, 'of 7 days', `${onTarget} of the last 7 days on target`)}
+      <button class="btn${ate ? '' : ' btn-primary'}" id="ateBtn" aria-pressed="${ate}">${ate ? 'Ate on target' : 'I ate on target'} ${isToday ? 'today' : 'that day'}</button>
+    </div>
+    <div class="section-head"><h3>Your goal</h3></div>
     <div class="pill-row" id="goalPick">${Object.entries(GOALS).map(([k, l]) => `<button data-v="${k}" class="builder-chip${(body.goal || 'maintain') === k ? ' selected' : ''}">${l}</button>`).join('')}</div>
-    <section class="fuel-hero hero">
-      <div class="hero-head"><h2>Daily target</h2>
-      ${Plate.face(Array.from({ length: 7 }, (_, i) => (body.onTarget[daysAgo(6 - i)] ? 'on' : 'off')), onTarget, 'of 7 days', `${onTarget} of the last 7 days on target`)}</div>
-      <div class="big-weight">${t.kcal.toLocaleString()}<small>kcal</small></div>
-      <p>With at least ${t.protein} g of protein. ${t.goal === 'maintain' ? 'That holds your weight steady.' : `Maintenance is about ${t.maintenance.toLocaleString()}.`}</p>
-      ${t.underweight ? '<p class="warn-text">You’re already light for your height, so this holds your weight instead of cutting it.</p>' : ''}
-      <button class="btn btn-big${ateToday ? '' : ' btn-primary'} fuel-tick" id="ateBtn" aria-pressed="${ateToday}">${ateToday ? 'Ate on target today' : 'I ate on target today'}</button>
-    </section>
-    ${Food.sectionHTML(t)}
+    <p class="helper-text">${t.kcal.toLocaleString()} kcal and at least ${t.protein} g of protein a day. ${t.goal === 'maintain' ? 'That holds your weight steady.' : `Maintenance is about ${t.maintenance.toLocaleString()} kcal.`}</p>
     ${check ? `<div class="notice"><p>${check.text}</p>${check.change ? `<button class="btn btn-sm" id="adjustBtn">${check.change > 0 ? 'Add' : 'Take off'} 150 kcal</button>` : ''}</div>`
             : '<p class="helper-text">Weigh in a few times over the next two weeks and this will correct itself to you.</p>'}
     ${Steps.sectionHTML()}
@@ -340,9 +338,9 @@ function renderFuelTab() {
     renderFuelTab();
   };
   $('#ateBtn').onclick = () => {
-    Storage.updateBody(b => { b.onTarget = { ...b.onTarget }; if (ateToday) delete b.onTarget[isoDate()]; else b.onTarget[isoDate()] = true; });
+    Storage.updateBody(b => { b.onTarget = { ...b.onTarget }; if (ate) delete b.onTarget[day]; else b.onTarget[day] = true; });
     const n = Fuel.daysOnTarget(7);
-    if (!ateToday) toast(n === 7 ? 'Seven days straight. That’s what progress is made of.' : `${n} of the last 7 days on target.`);
+    if (!ate) toast(n === 7 ? 'Seven days straight. That’s what progress is made of.' : `${n} of the last 7 days on target.`);
     renderFuelTab();
   };
   $all('.fold[data-fold]', panel).forEach(d => d.addEventListener('toggle', () => { state.openFolds[d.dataset.fold] = d.open; }));

@@ -74,9 +74,12 @@ The drawings are by Everkinetic (CC BY-SA 4.0, see `guides/CREDITS.md`).
 The photos in Free Exercise DB aren't used: that project says not to assume
 they're public domain, and nobody there knows who owns them.
 
-**Eaten today** (Food): scan a pack, search for a food, or type the
-numbers in. Foods are grouped into meals, with calories and protein added up
-against your target. Everything is in `js/food.js`.
+**Food diary** (Food): calories left today at the top, then breakfast,
+lunch, dinner and snacks, each with its own total and an *Add food* button.
+Search, scan a pack or type the numbers in. What you usually have for that
+meal is listed first. The arrows open earlier days, up to 60 back, compared
+with your target now, because past targets aren't saved. Everything is in
+`js/food.js`.
 
 - **Product data** — from Open Food Facts, which anyone can edit. The app
   says when a product is missing, has gaps or has numbers that can't be
