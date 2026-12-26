@@ -133,7 +133,7 @@ function renderCycleTab() {
   const panel = $('#panel-cycle');
   const c = Cycle.get();
   if (!c) {
-    panel.innerHTML = `<div class="rest-day"><h2>Train with your cycle</h2><p>Add your dates to see your stage, and tell the app how you feel to get lighter targets on the days you need them.</p><button class="btn btn-primary" id="cycleStart">Set it up</button></div>
+    panel.innerHTML = `<div class="rest-day hero"><h2>Train with your cycle</h2><p>Add your dates to see your stage, and tell the app how you feel to get lighter targets on the days you need them.</p><button class="btn btn-primary" id="cycleStart">Set it up</button></div>
       <p class="helper-text">Stays on this phone. Never synced, posted or sent to anyone.</p>`;
     $('#cycleStart').onclick = () => openCycleSetup();
     return;
@@ -141,11 +141,11 @@ function renderCycleTab() {
   const now = Cycle.stageOn();
   const track = c.mode === 'track';
   panel.innerHTML = `
-    <div class="headline">
-      <h2>${now ? CYCLE_STAGES[now.stage].label : track ? 'Time to update your dates' : 'Daily check-in is on'}</h2>
+    <div class="headline hero">
+      <div class="hero-head"><h2>${now ? CYCLE_STAGES[now.stage].label : track ? 'Time to update your dates' : 'Daily check-in is on'}</h2>
+      ${track && now?.day ? Plate.face(Array.from({ length: c.length }, (_, i) => (i + 1 === now.day ? 'now' : i + 1 < now.day ? 'on' : 'off')), now.day, `of ${c.length}`, `Day ${now.day} of ${c.length}`) : ''}</div>
       <p>${now ? `${now.day ? `Day ${now.day} of about ${c.length}. ` : ''}${CYCLE_STAGES[now.stage].today}` : track ? 'It’s been longer than your usual cycle. Add your new start date, or pick your stage below.' : 'Tell Today how you feel and your targets follow.'}</p>
     </div>
-    ${track && now?.day ? `<div class="cycle-line" role="img" aria-label="Day ${now.day} of ${c.length}">${Array.from({ length: c.length }, (_, i) => `<i class="${i + 1 === now.day ? 'now' : i + 1 < now.day ? 'past' : ''}"></i>`).join('')}</div>` : ''}
     ${track ? `
     <div class="btn-pair"><button class="btn btn-primary" id="periodToday">Started today</button><button class="btn" id="cycleEdit">Edit dates</button></div>
     <div class="section-head"><h3>Or pick your stage</h3></div>

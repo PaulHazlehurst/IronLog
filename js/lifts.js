@@ -66,7 +66,7 @@ function renderProgressTab() {
   const adherence = Consistency.adherenceLast7Days(logs, plan);
   const period = days === 30 ? 'over the last month' : days === 90 ? 'over the last 3 months' : 'since you started';
 
-  const row = l => `<button class="ex-item lift-row" data-lift="${l.ex.id}">
+  const row = l => `<button class="ex-item lift-row ${l.status}" data-lift="${l.ex.id}">
       <span class="ex-item-main"><strong>${escapeHtml(l.ex.name)}</strong><span>${l.now ? `${l.now} ${l.unit}${l.weighted ? ' max' : ''}` : 'Not logged yet'}</span></span>
       ${Charts.spark(l.inRange.map(p => p.y))}
       <span class="ex-item-target"><strong>${l.status === 'new' ? '' : l.change === 0 ? '0' : `${signed(l.change)}`}</strong><span>${l.status === 'new' ? `${l.inRange.length} of 3 sessions` : l.unit}</span></span>
@@ -74,13 +74,13 @@ function renderProgressTab() {
 
   panel.innerHTML = lifts.length === 0 ? '<p class="empty-state">Add exercises in Plan and your strength will show up here.</p>' : `
     <div class="pill-row" id="rangePick">${LIFT_RANGES.map(([d, l]) => `<button class="builder-chip" data-days="${d}">${l}</button>`).join('')}</div>
-    <section class="lift-hero">
+    <section class="lift-hero hero">
       ${rated.length ? `
-        <h2>${shown > 0 ? 'You’re getting stronger' : shown < 0 ? 'You’ve slipped a little' : 'You’re holding steady'}</h2>
+        <div class="hero-head"><h2>${shown > 0 ? 'You’re getting stronger' : shown < 0 ? 'You’ve slipped a little' : 'You’re holding steady'}</h2>
+        ${Plate.face([...Array(count('up')).fill('on'), ...Array(count('hold')).fill('half'), ...Array(count('down')).fill('off')], count('up'), `of ${rated.length} up`, `${count('up')} going up, ${count('hold')} holding, ${count('down')} slipping`)}</div>
         <div class="big-weight">${signed(shown)}%</div>
         <p>Average change in max across ${rated.length} lift${rated.length === 1 ? '' : 's'} ${period}.</p>
-        <div class="split-bar" role="img" aria-label="${count('up')} going up, ${count('hold')} holding, ${count('down')} slipping">${['up', 'hold', 'down'].map(s => count(s) ? `<i class="${s}" style="flex:${count(s)}"></i>` : '').join('')}</div>
-        <div class="split-key">${['up', 'hold', 'down'].map(s => `<span><strong>${count(s)}</strong> ${LIFT_STATUS[s].label.toLowerCase()}</span>`).join('')}</div>`
+        <div class="split-key">${['up', 'hold', 'down'].map(s => `<span class="${s}"><strong>${count(s)}</strong> ${LIFT_STATUS[s].label.toLowerCase()}</span>`).join('')}</div>`
       : `<h2>Not enough sessions yet</h2><p>Log a lift three times in this period and you’ll see which way it’s going.</p>`}
     </section>
     ${['up', 'hold', 'down', 'new'].map(s => {

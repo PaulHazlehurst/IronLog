@@ -126,13 +126,16 @@ function renderTodayTab() {
   const wasReshuffled = !!Storage.getWeekOverrides()[mondayOf(ctx.today)];
   if (ctx.items.length === 0) {
     panel.innerHTML = `
-      ${weekStripHTML(ctx.logs)}
-      <div class="rest-day">
+      ${todayTopHTML(ctx.logs)}
+      <div class="rest-day hero">
         <h2>Rest day</h2>
         <p>Nothing is planned for today.</p>
+        ${Barbell.svg([], ctx.settings.units)}
         <button class="btn" id="goPlanBtn">Open plan</button>
       </div>
+      ${todayCardioHTML()}
       <button class="link-row" id="todayOptionsBtn"><span>Trained anyway?</span></button>`;
+    wireTodayExtras(panel);
     $('#goPlanBtn').onclick = () => { state.planDay = weekdayName(ctx.today); switchTab('plan'); };
     $('#todayOptionsBtn').onclick = () => openTodayOptions(ctx, wasReshuffled);
     return;
@@ -149,14 +152,14 @@ function renderTodayTab() {
     a + (i.rows.length - i.done) * (Progression.suggestedRestSeconds(i.ex.repLow, i.ex.type) + 40), 0) / 300) * 5;
 
   panel.innerHTML = `
-    ${weekStripHTML(ctx.logs)}
+    ${todayTopHTML(ctx.logs)}
     ${CheckIn.rowHTML()}
-    <section class="up-next">
+    <section class="up-next hero">
       <div class="up-next-head">
         <h2>${escapeHtml(next.ex.name)}</h2>
         <p>${allDone ? 'Every set is logged' : `${doneSets ? 'Up next' : 'First up'}, ${next.rows.length} set${next.rows.length === 1 ? '' : 's'}`}</p>
       </div>
-      <div class="big-weight">${next.rx.weight > 0 ? `${next.rx.weight}<small>${next.ex.unit}${oneLoad ? ` × ${next.rx.targets.map(t => t.reps).join(', ')}` : ''}</small>` : `${next.rx.reps}<small>${next.rx.targets.slice(1).map(t => `, ${t.reps}`).join('')} ${countedIn(next.ex)}</small>`}</div>
+      <div class="big-weight">${next.rx.weight > 0 ? `${next.rx.weight}<small>${next.ex.unit}${oneLoad ? ` × ${next.rx.targets.map(t => t.reps).join(', ')}` : ''}</small>` : `${next.rx.reps}<small>${countedIn(next.ex)}${next.rx.targets.length > 1 ? `, then ${next.rx.targets.slice(1).map(t => t.reps).join(', ')}` : ''}</small>`}</div>
       ${barbellBlockHTML(next.ex, next.rx.weight, ctx.settings)}
       ${allDone ? '' : overloadHTML(next, ctx.weekType, !oneLoad)}
       <button class="btn btn-primary btn-big" id="startWorkoutBtn">${allDone ? 'Finish workout' : doneSets ? 'Continue workout' : 'Start workout'}</button>
@@ -165,12 +168,15 @@ function renderTodayTab() {
     <div class="ex-list">
       ${ctx.items.map((i, idx) => `
         <button class="ex-item${i.done === i.rows.length ? ' complete' : ''}" data-idx="${idx}">
+          ${Kit.svg(i.ex, i.rx.weight, ctx.settings)}
           <span class="ex-item-main"><strong>${escapeHtml(i.ex.name)}</strong><span>${escapeHtml(i.ex.muscle)}</span></span>
           <span class="ex-item-target"><strong>${i.rx.weight > 0 ? `${i.rx.weight} ${i.ex.unit}` : 'Bodyweight'}</strong><span>${i.done ? `${i.done} of ${i.rows.length} sets` : repsLine(i.rx.targets)}</span></span>
         </button>`).join('')}
     </div>
+    ${todayCardioHTML()}
     <button class="link-row" id="todayOptionsBtn"><span>Change today’s plan</span></button>
   `;
+  wireTodayExtras(panel);
   CheckIn.wire(panel);
   $('#startWorkoutBtn').onclick = () => { enterWorkoutMode(ctx, nextIdx); if (allDone) openFinishSheet(); };
   $all('.ex-item', panel).forEach(b => b.onclick = () => enterWorkoutMode(ctx, Number(b.dataset.idx)));
@@ -178,7 +184,6 @@ function renderTodayTab() {
 }
 
 function renderTodayComplete(panel, ctx, loggedToday) {
-  const { name: activeName } = Profiles.getActive();
   const entries = loggedToday.flatMap(l => l.exercises || []);
   const sets = entries.flatMap(e => e.sets || []);
   const volume = Math.round(sets.reduce((a, s) => a + setVolume(s), 0));
@@ -189,36 +194,29 @@ function renderTodayComplete(panel, ctx, loggedToday) {
     return prior > 0 && Progression.topSetOf(e).oneRm > prior;
   };
   const units = ctx.settings.units;
-  const hasHousehold = Profiles.list().length > 1;
-  const NUDGES = ['Your turn! 💪', 'Beat my numbers today 😏', "Let's go, keep the streak alive! 🔥"];
 
   panel.innerHTML = `
-    ${weekStripHTML(ctx.logs)}
-    <section class="done-hero">
+    ${todayTopHTML(ctx.logs)}
+    <section class="done-hero hero">
       <h2>Workout done</h2>
       <div class="big-weight">${volume > 0 ? `${volume.toLocaleString()}<small>${units} lifted</small>` : `${sets.length}<small>sets done</small>`}</div>
       <p>${sets.length} sets across ${entries.length} exercise${entries.length === 1 ? '' : 's'}.</p>
+      ${Barbell.tally(entries.length, `One plate for each of your ${entries.length} exercises`)}
     </section>
     <div class="ex-list">
       ${entries.map(e => {
         const top = Progression.topSetOf(e);
         return `<div class="ex-item">
+          ${Kit.svg(e, top.weight, ctx.settings)}
           <span class="ex-item-main"><strong>${escapeHtml(e.name)}</strong><span>${isBest(e) ? '<b class="pb">New best</b>' : escapeHtml(e.muscle || '')}</span></span>
           <span class="ex-item-target"><strong>${top.weight > 0 ? `${top.weight} ${units}` : `${top.reps} reps`}</strong><span>${top.weight > 0 ? `top set, ${top.reps} reps` : `${e.sets.length} sets`}</span></span>
         </div>`;
       }).join('')}
     </div>
-    ${hasHousehold ? `<div class="section-head"><h3>Send a nudge</h3></div>
-    <div class="builder-chip-group">${NUDGES.map(m => `<button class="builder-chip nudge-btn">${m}</button>`).join('')}</div>` : ''}
+    ${todayCardioHTML()}
     <button class="link-row" id="logAnotherBtn"><span>Log another session today</span></button>
   `;
-  $all('.nudge-btn', panel).forEach(btn => {
-    btn.onclick = () => {
-      Storage.addPost({ type: 'comment', authorProfile: activeName, authorColor: ctx.settings.tagColor, text: btn.textContent });
-      pushImmediate();
-      toast('Sent!');
-    };
-  });
+  wireTodayExtras(panel);
   $('#logAnotherBtn').onclick = () => { logAnotherToday = true; renderTodayTab(); };
 }
 
@@ -282,7 +280,7 @@ function findIncompleteExercise(exercises, getSetsForExercise) {
   return null;
 }
 
-function finalizeSession(templateDay, exercises, logs, getSetsForExercise, chirp, offPlan = null) {
+function finalizeSession(templateDay, exercises, logs, getSetsForExercise, offPlan = null) {
   const entry = { date: isoDate(), day: templateDay, offPlan, exercises: [] };
   let prCount = 0;
   exercises.forEach(ex => {
@@ -296,17 +294,6 @@ function finalizeSession(templateDay, exercises, logs, getSetsForExercise, chirp
     });
   });
   Storage.addLog(entry);
-  const { name: activeName } = Profiles.getActive();
-  const settings = Storage.getSettings();
-
-  const prLine = prCount > 0 ? ` (${prCount} new PR${prCount > 1 ? 's' : ''} 🎉)` : '';
-  const chirpLine = chirp && chirp.trim() ? ` — "${chirp.trim()}"` : '';
-  Storage.addPost({
-    type: 'workout_complete',
-    authorProfile: activeName,
-    authorColor: settings.tagColor,
-    text: `completed ${templateDay}'s workout${prLine}${chirpLine}`
-  });
   toast(prCount > 0
     ? `Session saved. <span class="pr-toast-badge">${prCount} New PR${prCount > 1 ? 's' : ''}!</span>`
     : `Session saved. Your next targets will update from this.`);
@@ -596,20 +583,14 @@ function openFinishSheet() {
   items.forEach(refreshItem);
   const total = items.reduce((a, i) => a + i.rows.length, 0);
   const done = items.reduce((a, i) => a + i.done, 0);
-  const CHIRPS = ['Your turn! 💪', 'Beat that 😏', 'Feeling strong today 🔥'];
 
   openSheetModal('Finish workout', (body, close) => {
     body.innerHTML = `
       <p class="sheet-lead">${done === total ? `All ${total} sets logged.` : done ? `${done} of ${total} sets logged.` : 'No sets logged yet.'}</p>
-      <label for="finishNote">Note for your household (optional)</label>
-      <input id="finishNote" maxlength="80" placeholder="Shown with your workout in Together">
-      <div class="builder-chip-group">${CHIRPS.map(c => `<button class="builder-chip">${c}</button>`).join('')}</div>
       <div class="sheet-actions">
         ${done ? `<button class="btn btn-primary btn-big" id="saveLoggedBtn">${done === total ? 'Save workout' : `Save the ${done} I logged`}</button>` : ''}
         ${done < total ? `<button class="btn btn-big" id="saveAllBtn">Save all ${total} at target numbers</button>` : ''}
       </div>`;
-    $all('.builder-chip', body).forEach(c => c.onclick = () => { $('#finishNote', body).value = c.textContent; });
-
     const save = (onlyLogged) => {
       const setsFor = {};
       items.forEach(i => { setsFor[i.ex.id] = i.rows.filter(r => !onlyLogged || r.done).map(draftRowToSet); });
@@ -621,7 +602,7 @@ function openFinishSheet() {
         toast(`${escapeHtml(incomplete)} is missing a weight or reps.`);
         return;
       }
-      finalizeSession(templateDay, exercises, logs, id => setsFor[id], $('#finishNote', body).value, workoutMode.ctx.offPlan);
+      finalizeSession(templateDay, exercises, logs, id => setsFor[id], workoutMode.ctx.offPlan);
       todaySetsCache = {};
       Storage.clearTodayDraft();
       logAnotherToday = false;
