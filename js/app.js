@@ -380,6 +380,7 @@ function renderActiveTab() {
   if (state.activeTab === 'cycle' && Storage.getSettings().gender !== 'female') { switchTab('fuel'); return; }
   if (state.activeTab === 'plan') renderPlanTab();
   if (state.activeTab === 'today') renderTodayTab();
+  if (state.activeTab === 'rewards') renderRewardsPage($('#panel-rewards'));
   if (state.activeTab === 'recovery') renderRecoveryTab();
   if (state.activeTab === 'progress') renderProgressTab();
   if (state.activeTab === 'stats') renderStatsTab();
@@ -396,6 +397,7 @@ function renderActiveTab() {
 function renderPageTitle() {
   const group = groupOf(state.activeTab);
   const title = $('#pageTitle'), sub = $('#pageSub');
+  if (state.activeTab === 'rewards') { title.textContent = 'Rewards'; sub.textContent = ''; return; }
   title.textContent = group === 'today' ? weekdayName(isoDate()) : group ? NAV_GROUPS[group].label : 'Settings';
   if (group !== 'today') { sub.textContent = ''; return; }
   const cycle = Storage.getCycle();
