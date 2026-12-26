@@ -251,23 +251,6 @@ Respond with ONLY valid JSON, no markdown fences: {"exercises":[{"name":"Exercis
     }
   },
 
-  async evaluateStudyRecall(subject, minutes, recallText) {
-    if (!AI.isConfigured()) {
-      return { ok: false, message: 'Turn on AI in Settings and add a Gemini key to get feedback.' };
-    }
-    if (!recallText || !recallText.trim()) return { ok: true, feedback: '' };
-    const prompt = `A student studied "${subject}" for ${minutes} minutes. Here is what they say they recall/learned:\n\n"${recallText.trim()}"\n\nCheck how accurate and specific this recall is. Be honest and do not flatter. Respond with ONLY valid JSON, no markdown fences: {"feedback": "1-2 plain-language sentences naming something specific they got right and something wrong or missing"}`;
-    try {
-      const text = await AI.callGemini(prompt);
-      const cleaned = text.replace(/```json|```/g, '').trim();
-      const parsed = JSON.parse(cleaned);
-      return { ok: true, feedback: String(parsed.feedback || '').slice(0, 200) };
-    } catch (e) {
-      console.error(e);
-      return { ok: false, message: 'The AI feedback didn’t come through.' };
-    }
-  },
-
   async answerPresetQuestion(questionKey, planSummary) {
     if (!AI.isConfigured()) {
       return { ok: false, message: 'Turn on AI in Settings and add a Gemini key to ask this.' };

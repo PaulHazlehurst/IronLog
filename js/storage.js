@@ -593,57 +593,6 @@ const Storage = {
     return { waterLog: {}, library: [], studyLog: [], cardioLog: [], ...(p?.wellness || {}) };
   },
 
-  drankWaterToday() {
-    return !!Storage.getWellness(Profiles.activeName()).waterLog[isoDate()];
-  },
-  setWaterToday(done) {
-    Profiles.updateActive(p => {
-      p.wellness = p.wellness || defaultProfile().wellness;
-      p.wellness.waterLog = p.wellness.waterLog || {};
-      if (done) p.wellness.waterLog[isoDate()] = true;
-      else delete p.wellness.waterLog[isoDate()];
-    });
-    notifyChanged();
-  },
-
-  getLibrary(profileName) { return Storage.getWellness(profileName || Profiles.activeName()).library; },
-  addBook(title, author, totalPages) {
-    Profiles.updateActive(p => {
-      p.wellness = p.wellness || defaultProfile().wellness;
-      p.wellness.library = [...(p.wellness.library || []), {
-        id: uid(), title, author, totalPages: Math.max(1, totalPages), pagesRead: 0, addedAt: new Date().toISOString()
-      }];
-    });
-    notifyChanged();
-  },
-  removeBook(bookId) {
-    Profiles.updateActive(p => { p.wellness.library = (p.wellness.library || []).filter(b => b.id !== bookId); });
-    notifyChanged();
-  },
-  updateBookProgress(bookId, newPagesRead) {
-    const book = Storage.getLibrary(Profiles.activeName()).find(b => b.id === bookId);
-    if (!book) return { ok: false };
-    const clamped = Math.max(0, Math.min(book.totalPages, Math.round(newPagesRead)));
-    const delta = clamped - book.pagesRead;
-    Profiles.updateActive(p => {
-      const b = p.wellness.library.find(x => x.id === bookId);
-      if (b) b.pagesRead = clamped;
-    });
-    notifyChanged();
-    return { ok: true, delta: Math.max(0, delta) };
-  },
-
-  getStudyLog() { return Storage.getWellness(Profiles.activeName()).studyLog.slice().reverse(); },
-  addStudySession(subject, minutes, recallText, feedback) {
-    Profiles.updateActive(p => {
-      p.wellness = p.wellness || defaultProfile().wellness;
-      p.wellness.studyLog = [...(p.wellness.studyLog || []), {
-        id: uid(), subject, minutes, recallText: recallText || '', feedback: feedback || '', date: isoDate(), createdAt: new Date().toISOString()
-      }].slice(-200);
-    });
-    notifyChanged();
-  },
-
   getCardioLog() { return Storage.getWellness(Profiles.activeName()).cardioLog.slice().reverse(); },
   addCardioSession(type, minutes) {
     Profiles.updateActive(p => {
@@ -660,93 +609,16 @@ const Storage = {
       .forEach(k => localStorage.removeItem(k));
   },
 
-  /* ---------------- SHARED COMMENT/ACTIVITY HUB ---------------- */
+  /* ---------------- OLD POSTS ---------------- */
+  // Saved by the Together tab, which is gone. Nothing writes these any more,
+  // but they stay in storage and in sync so they can still be read.
   getPosts() {
     const shared = { ...defaultShared(), ...loadJSON(DB.SHARED, {}) };
     return (shared.posts || []).slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   },
-  addPost(post) {
-    const shared = { ...defaultShared(), ...loadJSON(DB.SHARED, {}) };
-    shared.posts = [...(shared.posts || []), { id: uid(), createdAt: new Date().toISOString(), reactions: {}, ...post }];
-    // Keep the feed from growing forever — trim to the most recent 300.
-    if (shared.posts.length > 300) shared.posts = shared.posts.slice(shared.posts.length - 300);
-    saveJSON(DB.SHARED, shared);
-    notifyChanged();
-  },
-  toggleReaction(postId, emoji, profileName) {
-    const shared = { ...defaultShared(), ...loadJSON(DB.SHARED, {}) };
-    const post = (shared.posts || []).find(p => p.id === postId);
-    if (!post) return;
-    post.reactions = post.reactions || {};
-    post.reactions[emoji] = post.reactions[emoji] || [];
-    const idx = post.reactions[emoji].indexOf(profileName);
-    if (idx >= 0) post.reactions[emoji].splice(idx, 1);
-    else post.reactions[emoji].push(profileName);
-    saveJSON(DB.SHARED, shared);
-    notifyChanged();
-  },
-
-  // "Reasons Why" — a permanent shared keepsake list, distinct from the
-  // scrolling Home feed where things eventually get buried. Append-only in
-  // spirit (deletion of your own entries is allowed, nothing else is).
   getKeepsakes() {
     const shared = { ...defaultShared(), ...loadJSON(DB.SHARED, {}) };
     return (shared.keepsakes || []).slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-  },
-  addKeepsake(text, authorProfile, authorColor) {
-    const shared = { ...defaultShared(), ...loadJSON(DB.SHARED, {}) };
-    shared.keepsakes = [...(shared.keepsakes || []), { id: uid(), text, authorProfile, authorColor, createdAt: new Date().toISOString() }];
-    saveJSON(DB.SHARED, shared);
-    notifyChanged();
-  },
-  removeKeepsake(id, requesterProfile) {
-    const shared = { ...defaultShared(), ...loadJSON(DB.SHARED, {}) };
-    const entry = (shared.keepsakes || []).find(k => k.id === id);
-    if (!entry || entry.authorProfile !== requesterProfile) return false;
-    shared.keepsakes = shared.keepsakes.filter(k => k.id !== id);
-    saveJSON(DB.SHARED, shared);
-    notifyChanged();
-    return true;
-  },
-
-  getLastSeenPostsAt(profileName) { return getDeviceRaw().lastSeenPostsAtByProfile?.[profileName] || null; },
-  setLastSeenPostsAt(profileName, iso) {
-    const d = getDeviceRaw();
-    d.lastSeenPostsAtByProfile = d.lastSeenPostsAtByProfile || {};
-    d.lastSeenPostsAtByProfile[profileName] = iso;
-    saveDeviceRaw(d);
-  },
-  // Separate from lastSeenPostsAt (which tracks opening Home) — this tracks
-  // what's already triggered a push notification, so background polling
-  // doesn't re-notify about the same post every time it checks.
-  getLastNotifiedAt(profileName) { return getDeviceRaw().lastNotifiedAtByProfile?.[profileName] || null; },
-  setLastNotifiedAt(profileName, iso) {
-    const d = getDeviceRaw();
-    d.lastNotifiedAtByProfile = d.lastNotifiedAtByProfile || {};
-    d.lastNotifiedAtByProfile[profileName] = iso;
-    saveDeviceRaw(d);
-  },
-
-  // Both/all profiles logged at least one session in the current Mon-Sun week.
-  jointStreakWeeks() {
-    const profiles = getAllProfilesRaw();
-    const names = Object.keys(profiles);
-    if (names.length < 2) return 0;
-    let streak = 0;
-    let cursor = mondayOf(isoDate());
-    // eslint-disable-next-line no-constant-condition
-    while (true) {
-      const allTrained = names.every(n => {
-        const logs = profiles[n].logs || [];
-        return logs.some(l => mondayOf(l.date) === cursor);
-      });
-      if (!allTrained) break;
-      streak++;
-      const d = new Date(cursor + 'T00:00:00');
-      d.setDate(d.getDate() - 7);
-      cursor = isoDate(d);
-    }
-    return streak;
   }
 };
 
@@ -782,20 +654,32 @@ const Consistency = {
     return [...new Set(logs.map(l => l.date))].sort();
   },
 
-  // Consecutive weeks (Mon-Sun) with at least one logged session, counting back from today.
-  currentStreakWeeks(logs) {
-    const dates = new Set(Consistency.sessionDates(logs));
-    let weeks = new Set([...dates].map(d => mondayOf(d)));
-    let streak = 0;
-    let cursor = mondayOf(isoDate());
-    while (weeks.has(cursor)) {
-      streak++;
-      const d = new Date(cursor + 'T00:00:00');
-      d.setDate(d.getDate() - 7);
-      cursor = isoDate(d);
+  // Weeks in a row (Mon-Sun) with at least one session. One missed week is
+  // covered by a freeze, which comes back after FREEZE_WEEKS trained weeks.
+  // It's worked out from the logs each time, so every device agrees, and the
+  // current week never breaks a streak while there's still time to train.
+  streak(logs) {
+    const FREEZE_WEEKS = 4;
+    const thisWeek = mondayOf(isoDate());
+    const trained = new Set(logs.map(l => mondayOf(l.date)).filter(w => w <= thisWeek));
+    let weeks = 0, freeze = true, frozenWeek = null, untilFreeze = 0;
+    const cursor = new Date([...trained].sort()[0] + 'T00:00:00');
+    for (let w = trained.size ? isoDate(cursor) : '9999'; w <= thisWeek; cursor.setDate(cursor.getDate() + 7), w = isoDate(cursor)) {
+      if (trained.has(w)) {
+        weeks++;
+        if (!freeze && --untilFreeze <= 0) freeze = true;
+      } else if (w === thisWeek) {
+        break;
+      } else if (freeze && weeks > 0) {
+        freeze = false; frozenWeek = w; untilFreeze = FREEZE_WEEKS;
+      } else {
+        weeks = 0; freeze = true; frozenWeek = null;
+      }
     }
-    return streak;
+    return { weeks, freeze, frozenWeek, untilFreeze, trainedThisWeek: trained.has(thisWeek) };
   },
+
+  currentStreakWeeks(logs) { return Consistency.streak(logs).weeks; },
 
   totalSessions(logs) { return Consistency.sessionDates(logs).length; },
 
