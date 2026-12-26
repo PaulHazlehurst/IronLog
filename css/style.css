@@ -1083,6 +1083,44 @@ label.spaced { margin-top: 18px; }
   }
 }
 
+/* ---------------- HOW TO DO IT ---------------- */
+.guide-open { display: block; width: fit-content; padding-left: 0; margin: 0 auto 0 0; justify-self: start; align-self: flex-start; }
+.guide-figure { margin: 4px 0 0; }
+/* The drawings are black on white, so they sit on paper in every theme. */
+.guide-figure > div { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 14px; background: #fff; border-radius: var(--radius-sm); }
+.guide-figure img { display: block; width: 100%; height: 200px; object-fit: contain; }
+.guide-figure figcaption { margin-top: 6px; color: var(--text-dim); font-size: 13px; }
+.guide-figure a { color: inherit; }
+.guide-steps { margin: 18px 0 8px; padding-left: 24px; }
+.guide-steps li { padding: 0 0 12px 6px; line-height: 1.45; }
+.guide-steps li::marker { font-weight: 700; }
+
+/* ---------------- FOOD ---------------- */
+.food-meters { display: grid; gap: 16px; margin: 4px 0 8px; }
+.food-meter > div:first-child { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.food-meter span { color: var(--text-dim); }
+.food-meter small { color: var(--text-dim); font-size: 14px; font-weight: 400; }
+.food-track { height: 8px; margin-top: 6px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.food-track i { display: block; height: 100%; background: var(--sec); border-radius: 4px; }
+[data-mode="light"] .food-track i { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); }
+.food-add { margin-top: 14px; }
+.food-warning { margin-bottom: 14px; }
+.food-total { min-height: 26px; margin-top: 18px; }
+.food-total strong { font-size: 21px; }
+.food-remove { margin-top: 10px; }
+.scan-view { position: relative; overflow: hidden; background: #000; border-radius: var(--radius-sm); aspect-ratio: 4 / 3; }
+.scan-view video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.scan-view span { position: absolute; inset: 28% 10%; border: 3px solid #fff; border-radius: 12px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.35); }
+.scan-status { min-height: 24px; margin-top: 12px; }
+.scan-photo { position: relative; display: flex; align-items: center; justify-content: center; margin-top: 10px; }
+.scan-photo input { position: absolute; inset: 0; opacity: 0; }
+.meal-head { display: flex; justify-content: space-between; align-items: baseline; margin: 20px 0 8px; }
+.meal-head h4 { font-size: 16px; font-weight: 600; }
+.meal-head span { color: var(--text-dim); font-size: 14px; }
+.meal-label { margin: 18px 0 6px; color: var(--text-dim); font-size: 14px; }
+.meal-pick button { padding-left: 2px; padding-right: 2px; font-size: 14px; }
+.fs-own { margin-top: 18px; }
+
 /* ---------------- LOGIN ---------------- */
 .login-form label { margin-top: 14px; }
 .form-error:empty { display: none; }

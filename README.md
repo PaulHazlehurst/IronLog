@@ -25,6 +25,36 @@ stretches, which can cost strength when held for over a minute.
 The code is in `js/routines.js`. Saved routines and finished dates are in
 `routines` in the profile.
 
+## How to do each exercise, and a food log with barcode scanning
+
+**How to do it** — in the logger, in Plan and when adding an exercise.
+Three short steps for all 132 standard exercises, and two drawings for the
+80 that have a matching one. Exercises you typed in yourself don't have a
+guide unless they match the standard list. See `js/guides.js`.
+
+The drawings are by Everkinetic (CC BY-SA 4.0, see `guides/CREDITS.md`).
+The photos in Free Exercise DB aren't used: that project says not to assume
+they're public domain, and nobody there knows who owns them.
+
+**Eaten today** (Body, Fuel): scan a pack, search for a food, or type the
+numbers in. Foods are grouped into meals, with calories and protein added up
+against your target. Everything is in `js/food.js`.
+
+- **Product data** — from Open Food Facts, which anyone can edit. The app
+  says when a product is missing, has gaps or has numbers that can't be
+  right. A missing value is never counted as zero, and you can correct any
+  number. Your version is used the next time you scan that product.
+- **Food search** — 5,291 everyday foods and dishes from the USDA's survey
+  database (FNDDS, October 2024, public domain), in `data/`. It's bundled
+  because their online search needs a private key and this code is public.
+  It works offline after the first search.
+- **Rules to keep** — credit Open Food Facts wherever its data shows (the
+  data is under the ODbL), and stay under 15 lookups a minute.
+- **The reader** — iPhones have no barcode reader for web apps, so every
+  phone uses the one in `vendor/`. It downloads the first time you scan.
+- **Saved data** — `food` inside the profile's `body`, kept for 60 days and
+  synced like your measurements. Nothing older was changed.
+
 ## Private logins, safer sync and phone reminders (Supabase)
 
 Settings, Your login. Each person signs in, and only they can open their
