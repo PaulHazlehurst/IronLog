@@ -98,23 +98,21 @@ const Rewards = {
     </svg>`;
   },
 
-  progress(week) { return !week ? 'Nothing planned yet' : week.finished ? 'Week finished' : `${week.kept} of ${countOf(week.planned, 'workout')}`; },
-
-  // On Today: a prize the other person is waiting for, or how the week
-  // stands once today is done.
-  rowHTML(todayDone) {
-    const waiting = Rewards.others().flatMap(o => o.card.claims.filter(c => !c.gotAt).map(c => ({ name: o.name, title: c.title })));
-    const card = Rewards.mine(), week = Rewards.thisWeek(card);
-    const row = waiting.length
-      ? [`${escapeHtml(waiting[0].name)} picked a reward`, `${escapeHtml(waiting[0].title)}${waiting.length > 1 ? ` and ${waiting.length - 1} more` : ''}`]
-      : todayDone && week ? [`${countOf(Rewards.balance(card), 'point')} for rewards`, `${week.finished ? 'Week finished' : `${week.kept} of ${week.planned} this week`}`] : null;
-    return row ? `<button class="recap-row" id="rewardsRow"><span><strong>${row[0]}</strong><span>${row[1]}</span></span>${icon('hold')}</button>` : '';
-  }
+  progress(week) { return !week ? 'Nothing planned yet' : week.finished ? 'Week finished' : `${week.kept} of ${countOf(week.planned, 'workout')}`; }
 };
 
-function renderRewardsTab() {
+// The line on the Rewards row on Today: a prize the other person is waiting
+// for comes first, then your points.
+function rewardsRowText() {
+  const waiting = Rewards.others().flatMap(o => o.card.claims.filter(c => !c.gotAt).map(c => `${o.name} picked “${c.title}”`));
+  if (waiting.length) return waiting[0] + (waiting.length > 1 ? ` and ${waiting.length - 1} more` : '');
+  const card = Rewards.mine();
+  return card.prizes.length || Rewards.balance(card) ? countOf(Rewards.balance(card), 'point') : 'Earn real prizes together';
+}
+
+function renderRewardsPage(panel) {
   Rewards.refresh();
-  const panel = $('#panel-rewards'), me = Profiles.activeName();
+  const me = Profiles.activeName();
   const card = Rewards.mine(), balance = Rewards.balance(card), week = Rewards.thisWeek(card);
   const others = Rewards.others();
   const partner = others.find(o => Rewards.thisWeek(o.card)) || others[0] || null;
@@ -187,7 +185,7 @@ function openPrizeSheet(prize) {
       if (!Rewards.claim(prize)) { toast('You don’t have enough points for that yet.'); return; }
       pushImmediate();
       close();
-      renderRewardsTab();
+      renderActiveTab();
       fireConfetti();
       toast(`${escapeHtml(prize.title)} is yours. Enjoy it.`);
     };
@@ -202,7 +200,7 @@ function openClaimSheet(claim) {
     Storage.saveRewards(card);
     pushImmediate();
     close();
-    renderRewardsTab();
+    renderActiveTab();
     toast(message);
   };
   openSheetModal(escapeHtml(claim.title), (body, close) => {
@@ -246,7 +244,7 @@ function openPrizeForm(prize = null) {
       Storage.saveRewards(card);
       pushImmediate();
       close();
-      renderRewardsTab();
+      renderActiveTab();
       toast(prize ? 'Reward changed.' : 'Reward added.');
     };
     if (prize) $('#removePrize', body).onclick = () => {
@@ -255,7 +253,7 @@ function openPrizeForm(prize = null) {
       Storage.saveRewards(card);
       pushImmediate();
       close();
-      renderRewardsTab();
+      renderActiveTab();
       toast('Reward removed.');
     };
   });

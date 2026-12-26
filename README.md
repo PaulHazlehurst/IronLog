@@ -2,7 +2,7 @@
 
 ## Rewards
 
-Real-life prizes under Today, Rewards. Either person adds one (small 15,
+Real-life prizes on the Rewards page, opened from Today. Either person adds one (small 15,
 medium 45, big 90 points) and either can pick it. This is not the old coin
 shop, and old balances stay unused.
 

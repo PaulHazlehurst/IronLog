@@ -222,15 +222,15 @@ function todayTopHTML(logs) {
       <button id="daysTogetherBtn">${days === null ? 'Count your days together' : `<strong>${Math.abs(days).toLocaleString()}</strong> day${Math.abs(days) === 1 ? '' : 's'} ${days >= 0 ? 'together' : 'to go'}`}</button>
       <button id="streakBtn" class="${streak.freeze ? 'ready' : ''}">${streak.weeks ? `<strong>${streak.weeks}</strong> week streak` : 'No streak yet'}${streak.weeks ? `<span title="${streak.freeze ? 'Streak freeze ready' : 'Streak freeze used'}">${icon('snow')}</span>` : ''}</button>
     </div>
-    ${Recap.rowHTML()}
-    ${Rewards.rowHTML(logs.some(l => l.date === isoDate()) || Storage.getRestDays()[isoDate()])}`;
+    ${Recap.rowHTML()}`;
 }
 
 function todayCardioHTML() {
   const today = Storage.getCardioLog().filter(c => c.date === isoDate());
   return `
     <div class="section-head"><h3>Cardio</h3><button class="text-btn" id="openCardioBtn">Log cardio</button></div>
-    ${today.length ? `<div class="ex-list">${today.map(c => `<div class="ex-item"><span class="ex-item-main"><strong>${escapeHtml(c.type)}</strong></span><span class="ex-item-target"><strong>${Number(c.minutes) || 0} min</strong></span></div>`).join('')}</div>` : '<p class="cardio-empty">None logged today.</p>'}`;
+    ${today.length ? `<div class="ex-list">${today.map(c => `<div class="ex-item"><span class="ex-item-main"><strong>${escapeHtml(c.type)}</strong></span><span class="ex-item-target"><strong>${Number(c.minutes) || 0} min</strong></span></div>`).join('')}</div>` : '<p class="cardio-empty">None logged today.</p>'}
+    <button class="sheet-option rewards-row" id="openRewardsBtn"><strong>Rewards</strong><span>${escapeHtml(rewardsRowText())}</span></button>`;
 }
 
 function wireTodayExtras(panel) {
@@ -239,8 +239,7 @@ function wireTodayExtras(panel) {
   $('#openCardioBtn', panel).onclick = openCardioSheet;
   const recap = $('#recapRow', panel);
   if (recap) recap.onclick = () => Recap.open();
-  const rewards = $('#rewardsRow', panel);
-  if (rewards) rewards.onclick = () => switchTab('rewards');
+  $('#openRewardsBtn', panel).onclick = () => switchTab('rewards');
 }
 
 /* ---------------- OLD POSTS (from the Together tab) ---------------- */

@@ -312,7 +312,7 @@ function bestOneRmEver(ex, logs) {
 // Four places in the bar; the screens inside each one share a sub-tab row.
 // Settings lives behind the profile button, so it belongs to no group.
 const NAV_GROUPS = {
-  today: { label: 'Today', tabs: { today: 'Today', rewards: 'Rewards' } },
+  today: { label: 'Today', tabs: { today: 'Today' } },
   plan: { label: 'Plan', tabs: { plan: 'Plan' } },
   progress: { label: 'Progress', tabs: { progress: 'Lifts', stats: 'Strength', recovery: 'Recovery' } },
   body: { label: 'Body', tabs: { fuel: 'Fuel', measure: 'Measurements', cycle: 'Cycle' } }
@@ -330,8 +330,7 @@ function renderNav() {
   const active = groupOf(state.activeTab);
   // Each section wears the color of one competition plate (see SECTION COLORS in style.css).
   document.documentElement.dataset.section = active || 'settings';
-  // Today always opens on today's workout, not on Rewards.
-  if (active && active !== 'today') lastTabInGroup[active] = state.activeTab;
+  if (active) lastTabInGroup[active] = state.activeTab;
   $('#tabNav').innerHTML = `<div class="wordmark">Iron Log</div>` + Object.entries(NAV_GROUPS).map(([key, g]) => `
     <button class="tab-btn${key === active ? ' active' : ''}" data-group="${key}" ${key === active ? 'aria-current="page"' : ''}>
       <span class="tab-disc">${icon(key)}</span><span>${g.label}</span>
@@ -362,7 +361,7 @@ function renderActiveTab() {
   if (state.activeTab === 'cycle' && Storage.getSettings().gender !== 'female') { switchTab('fuel'); return; }
   if (state.activeTab === 'plan') renderPlanTab();
   if (state.activeTab === 'today') renderTodayTab();
-  if (state.activeTab === 'rewards') renderRewardsTab();
+  if (state.activeTab === 'rewards') renderRewardsPage($('#panel-rewards'));
   if (state.activeTab === 'recovery') renderRecoveryTab();
   if (state.activeTab === 'progress') renderProgressTab();
   if (state.activeTab === 'stats') renderStatsTab();

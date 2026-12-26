@@ -571,6 +571,7 @@ body:has(.sheet-overlay) .toast, .logger-open .toast { bottom: auto; top: calc(6
 .ex-item .can-pick { color: var(--success); }
 .prize-sizes button { height: auto; min-height: 56px; }
 .prize-sizes span { display: block; font-size: 14px; font-weight: 500; }
+.rewards-row { margin-top: 22px; }
 .rewards-how { margin-top: 28px; }
 .rewards-how p + p { margin-top: 12px; }
 .old-post { padding: 14px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
