@@ -249,8 +249,8 @@ function renderLookPickers(rerender) {
   }
   const fontWrap = $('#fontSwatches');
   if (fontWrap) {
-    const fontLabels = { modern: 'Modern', playful: 'Playful', classic: 'Classic', handwritten: 'Handwritten' };
-    const fontFamilies = { modern: "'Archivo', sans-serif", playful: "'Baloo 2', sans-serif", classic: "'Fraunces', serif", handwritten: "'Caveat', cursive" };
+    const fontLabels = { modern: 'Tall', playful: 'Playful', classic: 'Classic', handwritten: 'Handwritten' };
+    const fontFamilies = { modern: "'Bebas Neue', sans-serif", playful: "'Baloo 2', sans-serif", classic: "'Fraunces', serif", handwritten: "'Caveat', cursive" };
     FONT_STYLES.forEach(f => {
       const chip = document.createElement('button');
       chip.type = 'button';

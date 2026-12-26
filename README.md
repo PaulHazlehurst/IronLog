@@ -38,6 +38,13 @@ owner. New logins need the code from
 changed record stays in `private.record_history` for 90 days, since the
 free plan has no backups.
 
+## New fonts: Bebas Neue and Barlow
+
+Titles and big numbers use Bebas Neue; everything you read uses Barlow,
+because Bebas only has capitals. They replace Archivo and are bundled in
+`fonts/`, so they work offline. Playful, Classic and Handwritten still
+change the titles (Settings, Appearance).
+
 ## Strength ranks and lift goals
 
 **Ranks** (Progress, Strength): Bronze, Silver, Gold, Platinum, Diamond,
@@ -209,8 +216,8 @@ colors, from the plates you own in Settings. It lives in
 
 **Look** — the default style no longer has an accent hue, so the plates
 and status colors are the only color on screen. All the other styles,
-modes and fonts still work. The Archivo font (SIL Open Font License) is
-bundled in `fonts/`, so it also works offline.
+modes and fonts still work. The fonts (SIL Open Font License) are
+bundled in `fonts/`, so they also work offline.
 
 **Also fixed** — bodyweight sets (vacation mode) can be saved at weight 0.
 
