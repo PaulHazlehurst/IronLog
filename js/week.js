@@ -28,7 +28,9 @@ const Recap = {
 
     const done = new Set(week.map(l => l.date)).size;
     const first = earlier.reduce((a, l) => (l.date < a ? l.date : a), next);
-    const planned = Scheduler.weekAt(monday).filter(d => (d.exercises || []).length && d.date >= first);
+    // A day rested on purpose isn't a missed one.
+    const rested = Storage.getRestDays();
+    const planned = Scheduler.weekAt(monday).filter(d => (d.exercises || []).length && d.date >= first && !rested[d.date]);
     // Each workout ticks off one planned session: the one it was, even if it
     // was moved to another day, or else the one planned for that date.
     const open = [...planned];
@@ -220,7 +222,8 @@ function todayTopHTML(logs) {
       <button id="daysTogetherBtn">${days === null ? 'Count your days together' : `<strong>${Math.abs(days).toLocaleString()}</strong> day${Math.abs(days) === 1 ? '' : 's'} ${days >= 0 ? 'together' : 'to go'}`}</button>
       <button id="streakBtn" class="${streak.freeze ? 'ready' : ''}">${streak.weeks ? `<strong>${streak.weeks}</strong> week streak` : 'No streak yet'}${streak.weeks ? `<span title="${streak.freeze ? 'Streak freeze ready' : 'Streak freeze used'}">${icon('snow')}</span>` : ''}</button>
     </div>
-    ${Recap.rowHTML()}`;
+    ${Recap.rowHTML()}
+    ${Rewards.rowHTML(logs.some(l => l.date === isoDate()) || Storage.getRestDays()[isoDate()])}`;
 }
 
 function todayCardioHTML() {
@@ -236,6 +239,8 @@ function wireTodayExtras(panel) {
   $('#openCardioBtn', panel).onclick = openCardioSheet;
   const recap = $('#recapRow', panel);
   if (recap) recap.onclick = () => Recap.open();
+  const rewards = $('#rewardsRow', panel);
+  if (rewards) rewards.onclick = () => switchTab('rewards');
 }
 
 /* ---------------- OLD POSTS (from the Together tab) ---------------- */

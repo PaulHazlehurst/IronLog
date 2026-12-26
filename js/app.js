@@ -312,7 +312,7 @@ function bestOneRmEver(ex, logs) {
 // Four places in the bar; the screens inside each one share a sub-tab row.
 // Settings lives behind the profile button, so it belongs to no group.
 const NAV_GROUPS = {
-  today: { label: 'Today', tabs: { today: 'Today' } },
+  today: { label: 'Today', tabs: { today: 'Today', rewards: 'Rewards' } },
   plan: { label: 'Plan', tabs: { plan: 'Plan' } },
   progress: { label: 'Progress', tabs: { progress: 'Lifts', stats: 'Strength', recovery: 'Recovery' } },
   body: { label: 'Body', tabs: { fuel: 'Fuel', measure: 'Measurements', cycle: 'Cycle' } }
@@ -330,7 +330,8 @@ function renderNav() {
   const active = groupOf(state.activeTab);
   // Each section wears the color of one competition plate (see SECTION COLORS in style.css).
   document.documentElement.dataset.section = active || 'settings';
-  if (active) lastTabInGroup[active] = state.activeTab;
+  // Today always opens on today's workout, not on Rewards.
+  if (active && active !== 'today') lastTabInGroup[active] = state.activeTab;
   $('#tabNav').innerHTML = `<div class="wordmark">Iron Log</div>` + Object.entries(NAV_GROUPS).map(([key, g]) => `
     <button class="tab-btn${key === active ? ' active' : ''}" data-group="${key}" ${key === active ? 'aria-current="page"' : ''}>
       <span class="tab-disc">${icon(key)}</span><span>${g.label}</span>
@@ -361,6 +362,7 @@ function renderActiveTab() {
   if (state.activeTab === 'cycle' && Storage.getSettings().gender !== 'female') { switchTab('fuel'); return; }
   if (state.activeTab === 'plan') renderPlanTab();
   if (state.activeTab === 'today') renderTodayTab();
+  if (state.activeTab === 'rewards') renderRewardsTab();
   if (state.activeTab === 'recovery') renderRecoveryTab();
   if (state.activeTab === 'progress') renderProgressTab();
   if (state.activeTab === 'stats') renderStatsTab();
@@ -377,6 +379,7 @@ function renderActiveTab() {
 function renderPageTitle() {
   const group = groupOf(state.activeTab);
   const title = $('#pageTitle'), sub = $('#pageSub');
+  if (state.activeTab === 'rewards') { title.textContent = 'Rewards'; sub.textContent = ''; return; }
   title.textContent = group === 'today' ? weekdayName(isoDate()) : group ? NAV_GROUPS[group].label : 'Settings';
   if (group !== 'today') { sub.textContent = ''; return; }
   const cycle = Storage.getCycle();
