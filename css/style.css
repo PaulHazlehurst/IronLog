@@ -645,6 +645,25 @@ body:has(.sheet-overlay) .toast, .logger-open .toast { bottom: auto; top: calc(6
 }
 .set-remove { color: var(--text-dim); font-weight: 500; }
 
+.logger-actions { display: flex; justify-content: space-between; gap: 16px; margin-top: 4px; }
+.hurt-note { margin-top: 8px; padding: 14px 16px; border-radius: var(--radius); background: var(--surface); font-size: 15px; }
+.hurt-note strong { display: block; color: var(--amber); font-weight: 600; }
+.hurt-tag { color: var(--amber); font-weight: 600; }
+
+/* Supersets: a switch in the logger, one bracket around the pair in lists. */
+.superset-strip { width: 100%; max-width: 560px; margin: 0 auto; padding: 0 var(--page) 8px; }
+.superset-strip p { margin-top: 6px; color: var(--text-dim); font-size: 14px; text-align: center; }
+/* The switch already names the exercise, so the heading is only for screen readers. */
+.superset-strip + .logger-body h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.superset-strip .segmented button { flex: 1; height: auto; min-height: 54px; padding: 6px 10px; line-height: 1.25; overflow-wrap: anywhere; }
+.superset-strip .segmented span { display: block; margin-top: 2px; font-size: 14px; font-weight: 500; color: var(--text-dim); }
+.ex-item:is(.pair-top, .pair-end) { position: relative; }
+.ex-item:is(.pair-top, .pair-end)::before { content: ''; position: absolute; left: -10px; width: 4px; top: 14px; bottom: 0; border-radius: 4px 4px 0 0; background: var(--text-dim); }
+.ex-item.pair-end::before { top: -1px; bottom: 14px; border-radius: 0 0 4px 4px; }
+.flip-in > * { animation: flip-in .22s ease-out; }
+@keyframes flip-in { from { transform: translateX(28px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .flip-in > * { animation: none; } }
+
 .adv-stage-row { display: grid; grid-template-columns: 66px 1fr 14px 1fr 40px; align-items: center; gap: 8px; margin-bottom: 8px; }
 .adv-stage-label, .adv-stage-x { color: var(--text-dim); font-size: 14px; }
 .adv-stage-row input { min-height: 52px; text-align: center; font-size: 20px; font-weight: 600; }
@@ -713,17 +732,33 @@ body:has(.sheet-overlay) .toast, .logger-open .toast { bottom: auto; top: calc(6
 .badge-tile:not(.unlocked) .badge-label { color: var(--text-dim); font-weight: 500; }
 .badge-hint { color: var(--text-dim); font-size: 13px; }
 
-.tier-row { padding: 16px 0; border-bottom: 1px solid var(--border); }
-.tier-row:first-child { padding-top: 6px; }
 .tier-top, .tier-bottom { display: flex; justify-content: space-between; gap: 12px; }
 .tier-top { font-size: 18px; font-weight: 700; }
 .tier-bottom { color: var(--text-dim); font-size: 14px; }
-.tier-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; margin: 9px 0 7px; }
-.tier-scale i { height: 8px; border-radius: 2px; background: var(--surface-2); }
-.tier-scale i:first-child { border-radius: 4px 2px 2px 4px; }
-.tier-scale i:last-child { border-radius: 2px 4px 4px 2px; }
-.tier-scale i.on { background: var(--accent); }
 .manual-lift-input { margin-top: 10px; background: var(--surface); }
+.rank-hero .rank-plate { flex-shrink: 0; }
+.rank-hero .tier-word { margin-top: -26px; }
+@media (max-width: 440px) { .rank-hero .tier-word { margin-top: 0; } }
+.arriving .rank-hero .rank-plate { animation: plateRoll 0.65s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+.rank-hero .rank-closest { color: var(--text); font-weight: 600; }
+.rank-row { display: grid; grid-template-columns: 44px 1fr; gap: 14px; padding: 18px 0; border-bottom: 1px solid var(--border); }
+.rank-row:first-child { padding-top: 6px; }
+.rank-row .muscle-bar-track, .goal-row .muscle-bar-track { display: block; margin: 9px 0 7px; }
+.rank-row .muscle-bar-fill, .goal-row .muscle-bar-fill { display: block; background: var(--accent); }
+.rank-row.unranked .tier-top span { color: var(--text-dim); font-weight: 500; font-size: 15px; }
+.rank-versus { margin-top: 6px; color: var(--text-dim); font-size: 14px; }
+.rank-blank { width: 44px; height: 44px; border: 2px dashed var(--border); border-radius: 50%; }
+.rank-ladder > div { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: 12px; }
+.rank-ladder > div.now { background: var(--surface); }
+.rank-ladder span { margin-left: auto; color: var(--text-dim); font-size: 14px; }
+.rank-how p { margin-bottom: 12px; color: var(--text-dim); }
+.goal-row { display: block; width: 100%; padding: 14px 0; background: none; border: none; color: var(--text); text-align: left; }
+.goal-row + .goal-row { border-top: 1px solid var(--border); }
+.goal-row .tier-top strong { min-width: 0; overflow-wrap: anywhere; }
+.goal-row .tier-top strong + strong { flex-shrink: 0; }
+.goal-row.done .muscle-bar-fill { background: var(--success); }
+.goal-empty, .goal-open { width: 100%; }
+.goal-open { margin-top: 16px; }
 
 .bodymap-wrap { display: flex; justify-content: center; margin: 18px 0 14px; }
 .bodymap { width: 100%; max-width: 340px; height: auto; }

@@ -95,7 +95,8 @@ function openExercisePicker(title, onPick, day) {
 
 // Sets, reps and weight for one exercise on one day. `slot` is the plan
 // entry being edited or replaced; leave it out to add a new one.
-function openExerciseSettings(def, day, { slot = null, replace = false } = {}) {
+// onSaved gets the saved slot's id.
+function openExerciseSettings(def, day, { slot = null, replace = false, onSaved = null } = {}) {
   const settings = Storage.getSettings(), plan = Storage.getPlan(), ix = Exercises.index();
   const isEdit = slot && !replace;
   const id = isEdit ? ix.idOf(slot) : def.id;
@@ -122,8 +123,8 @@ function openExerciseSettings(def, day, { slot = null, replace = false } = {}) {
         ${bodyweight ? '' : `<label for="exJump">Smallest weight jump, ${unit}</label><input id="exJump" type="number" inputmode="decimal" min="0" step="any" value="${settings.exerciseJumps?.[id] ?? ''}" placeholder="${Loads.step({ ...probe, exerciseDefId: `${id}-default` })}">
         <p class="helper-text">Leave empty to use your plates, dumbbells and machines from Settings.</p>`}
         <div class="row">
-          <div><label for="exStandard">Counts toward strength level</label>
-            <select id="exStandard"><option value="">None</option>${Standards.allLifts().map(l => `<option ${from.standardLift === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div><label for="exStandard">Counts toward strength rank</label>
+            <select id="exStandard"><option value="">None</option>${Object.entries(RANK_LIFTS).map(([l, name]) => `<option value="${l}" ${from.standardLift === l ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
           <div><label for="exSetStyle">Last set</label>
             <select id="exSetStyle"><option value="standard">Normal</option>${Object.entries(ADVANCED_SET_LABELS).map(([key, label]) => `<option value="${key}" ${from.defaultSetStyle === key ? 'selected' : ''}>${label}${key === ADVANCED_SET_SUGGESTIONS[def.muscle] ? ', suggested' : ''}</option>`).join('')}</select></div>
         </div>
@@ -154,13 +155,15 @@ function openExerciseSettings(def, day, { slot = null, replace = false } = {}) {
       const list = fresh.days[day] || (fresh.days[day] = []);
       const at = slot ? list.findIndex(e => e.id === slot.id) : -1;
       // A replaced exercise gets a new slot id, so nothing typed for the old one carries over.
-      if (at >= 0) list[at] = { ...(isEdit ? list[at] : {}), ...data, id: isEdit ? slot.id : uid() };
-      else list.push({ ...data, id: uid() });
+      // It does take over the old one's superset.
+      const saved = { ...(at < 0 ? {} : isEdit ? list[at] : { superset: list[at].superset }), ...data, id: isEdit ? slot.id : uid() };
+      if (at >= 0) list[at] = saved; else list.push(saved);
       Storage.savePlan(fresh);
       pushImmediate();
       close();
       renderPlanTab();
       toast(isEdit ? 'Saved.' : replace ? 'Replaced.' : `Added to ${day}.`);
+      if (onSaved) onSaved(saved.id);
     };
   });
 }

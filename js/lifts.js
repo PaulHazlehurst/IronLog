@@ -83,6 +83,7 @@ function renderProgressTab() {
         <div class="split-key">${['up', 'hold', 'down'].map(s => `<span class="${s}"><strong>${count(s)}</strong> ${LIFT_STATUS[s].label.toLowerCase()}</span>`).join('')}</div>`
       : `<h2>Not enough sessions yet</h2><p>Log a lift three times in this period and you’ll see which way it’s going.</p>`}
     </section>
+    ${goalsHTML()}
     ${['up', 'hold', 'down', 'new'].map(s => {
       const group = lifts.filter(l => l.status === s).sort((a, b) => b.pct - a.pct);
       return group.length ? `<div class="section-head"><h3>${liftStatusHTML(s)}</h3></div><div class="ex-list">${group.map(row).join('')}</div>` : '';
@@ -107,17 +108,17 @@ function renderProgressTab() {
     b.classList.toggle('selected', Number(b.dataset.days) === days);
     b.onclick = () => { state.liftRange = Number(b.dataset.days); renderProgressTab(); };
   });
+  wireGoals(panel);
   $all('[data-lift]', panel).forEach(b => b.onclick = () => openLiftSheet(lifts.find(l => l.ex.id === b.dataset.lift)));
 }
 
 function openLiftSheet(l) {
   const { ex, unit } = l;
-  const s = Storage.getSettings();
   const history = logsForExercise(ex, Storage.getLogs());
   const rx = targetFor(ex, Storage.getLogs());
-  const heaviest = Math.max(0, ...history.map(e => Progression.topSetOf(e).weight));
-  const tier = ex.standardLift && heaviest ? Standards.tierFor(ex.standardLift, s.gender, s.bodyweight, heaviest) : null;
-  openSheetModal(escapeHtml(ex.name), el => {
+  const ranks = Ranks.summary(), rank = ranks.lifts.find(r => r.lift === Ranks.liftOf(ex));
+  const goal = Storage.getGoals().find(g => Exercises.idOf(g) === Exercises.idOf(ex));
+  openSheetModal(escapeHtml(ex.name), (el, close) => {
     el.innerHTML = `
       ${liftStatusHTML(l.status)}
       <p class="sheet-lead">${Lifts.advice(l)}</p>
@@ -129,9 +130,12 @@ function openLiftSheet(l) {
       <div class="sheet-chart"></div>
       <dl class="facts">
         <div><dt>Next target</dt><dd>${escapeHtml(summarizeSets(rx.targets, ex.unit, countedIn(ex)))}</dd></div>
-        ${tier ? `<div><dt>Strength level</dt><dd>${tier.tier}${tier.nextTier ? `, ${tier.toNext} ${s.units} to ${tier.nextTier}` : ''}</dd></div>` : ''}
+        ${rank ? `<div><dt>Strength rank</dt><dd>${RANKS[rank.level].name}${rank.next ? `, ${rank.toNext} ${ranks.units} to ${rank.next.name}` : ''}</dd></div>` : ''}
+        ${goal ? `<div><dt>Goal</dt><dd>${Goals.label(goal)}. ${Goals.when(Goals.status(goal).forecast)}</dd></div>` : ''}
       </dl>
+      <button class="btn goal-open">${goal ? 'See your goal' : 'Set a goal'}</button>
       ${history.length ? `<h3 class="sheet-sub">Recent sessions</h3><dl class="facts">${history.slice(-5).reverse().map(e => `<div><dt>${shortDate(e.date)}${e.offPlan ? `, ${e.offPlan}` : ''}</dt><dd>${escapeHtml(summarizeSets(e.sets, ex.unit, countedIn(ex)))}</dd></div>`).join('')}</dl>` : ''}`;
+    $('.goal-open', el).onclick = () => { close(); openGoalSheet({ goal, ex }); };
     Charts.mountLine($('.sheet-chart', el), l.inRange.length > 1 ? l.inRange : l.points, { unit, label: `${ex.name}, ${l.weighted ? 'estimated max' : 'most reps'}` });
   });
 }

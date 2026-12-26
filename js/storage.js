@@ -19,7 +19,7 @@ const DB = {
   PROFILES: 'ih_profiles',        // { [name]: { plan, logs, cycle, weekOverrides, settings } }
   SHARED: 'ih_shared',            // { posts, specialDate } — synced, household-wide. NEVER put secrets/API keys in here.
   DEVICE: 'ih_device',            // { githubToken, githubGistId, githubLastSync, activeProfile } — local only
-  PRIVATE: 'ih_private',          // { [profileName]: { cycle, feel } } — menstrual cycle and daily check-in. Local only: never synced, exported or posted, because the synced Gist is readable by the whole household.
+  PRIVATE: 'ih_private',          // { [profileName]: { cycle, feel, hurts } } — menstrual cycle, daily check-in and exercises that hurt. Local only: never synced, exported or posted, because the synced Gist is readable by the whole household.
   TODAY_DRAFT: 'ih_today_draft',  // { profileName, date, cache } — in-progress, unsaved set entries. Local only, never synced — purely so a page reload doesn't lose what you've typed before hitting Save.
   // legacy pre-profile keys, read once for migration then left alone
   LEGACY_PLAN: 'ih_plan', LEGACY_LOGS: 'ih_logs', LEGACY_SETTINGS: 'ih_settings',
@@ -127,6 +127,7 @@ function defaultProfile() {
     vacationOverrides: {}, // { 'YYYY-MM-DD': [bodyweight substitute exercises] } — a one-day-only swap, plan is untouched
     settings: defaultProfileSettings(),
     body: defaultBody(),
+    goals: [], // [{ id, exerciseDefId, name, equipment, unit, weight, reps, createdOn }] — weight 0 means a reps-only goal
     exerciseLibrary: [], // [{id, name, muscle, equipment, type, lowerBody, createdAt}]
     wellness: {
       waterLog: {},      // { 'YYYY-MM-DD': true }
@@ -377,6 +378,9 @@ const Storage = {
     saveDeviceRaw(device);
     if (shouldNotify) notifyChanged();
   },
+
+  getGoals() { return Profiles.getActive().data.goals || []; },
+  saveGoals(goals) { Profiles.updateActive(p => { p.goals = goals; }); notifyChanged(); },
 
   getCycle() { return Profiles.getActive().data.cycle || defaultProfile().cycle; },
   saveCycle(c) { Profiles.updateActive(p => p.cycle = c); notifyChanged(); },
