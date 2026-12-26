@@ -8,7 +8,7 @@
    time you want to force every device to drop old cached files.
    ============================================================ */
 
-const CACHE_VERSION = 'iron-log-v20';
+const CACHE_VERSION = 'iron-log-v21';
 const APP_SHELL = [
   './',
   './index.html',
@@ -38,7 +38,11 @@ const APP_SHELL = [
   './js/app.js',
   './js/picker.js',
   './js/logger.js',
-  './fonts/archivo.woff2',
+  './fonts/bebas-neue.woff2',
+  './fonts/barlow-400.woff2',
+  './fonts/barlow-500.woff2',
+  './fonts/barlow-600.woff2',
+  './fonts/barlow-700.woff2',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
