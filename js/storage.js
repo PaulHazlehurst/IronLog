@@ -130,6 +130,8 @@ function defaultProfile() {
     body: defaultBody(),
     goals: [], // [{ id, exerciseDefId, name, equipment, unit, weight, reps, createdOn }] — weight 0 means a reps-only goal
     routines: { saved: [], done: [] }, // see js/routines.js; saved: [{ id, kind, title, topic, by, note, steps }], done: [{ id, date, title, minutes }]
+    rewards: null, // this person's rewards card, see Storage.emptyRewards
+    restDays: {}, // { 'YYYY-MM-DD': true } — planned workouts rested on purpose. No reason is saved.
     exerciseLibrary: [], // [{id, name, muscle, equipment, type, lowerBody, createdAt}]
     wellness: {
       waterLog: {},      // { 'YYYY-MM-DD': true }
@@ -393,6 +395,48 @@ const Storage = {
     Profiles.updateActive(p => {
       p.routines = { saved: [], done: [], ...(p.routines || {}) };
       mutator(p.routines);
+    });
+    notifyChanged();
+  },
+
+  /* ---------------- REWARDS ---------------- */
+  // One card per person. Only its owner writes it; everyone else reads it.
+  emptyRewards() {
+    return {
+      prizes: [], // [{ id, title, cost, addedAt }]
+      weeks: {},  // { [monday]: { planned, kept, finished, together } }
+      claims: []  // [{ id, prizeId, title, cost, at, gotAt }]
+    };
+  },
+  // Everyone's card by profile name. Cards can come from another phone, so
+  // the numbers are made sure of here.
+  rewardCards() {
+    const num = v => Math.max(0, Math.round(Number(v) || 0));
+    const everyone = Object.fromEntries(Object.entries(getAllProfilesRaw()).map(([name, p]) => [name, p.rewards]));
+    // With a login, other people's profiles are private and only their card arrives.
+    const me = Profiles.activeName(), linked = typeof Cloud !== 'undefined' && Cloud.linked();
+    const cards = linked ? { ...Cloud.partnerCards(), [me]: everyone[me] } : everyone;
+    return Object.fromEntries(Object.entries(cards).map(([name, saved]) => {
+      const c = Storage.emptyRewards();
+      Object.keys(c).forEach(k => { if (saved?.[k]) c[k] = saved[k]; });
+      return [name, {
+        prizes: c.prizes.map(x => ({ ...x, title: String(x.title || ''), cost: num(x.cost) })),
+        weeks: Object.fromEntries(Object.entries(c.weeks).map(([w, x]) => [w, { planned: num(x.planned), kept: num(x.kept), finished: !!x.finished, together: !!x.together }])),
+        claims: c.claims.map(x => ({ ...x, title: String(x.title || ''), cost: num(x.cost) }))
+      }];
+    }));
+  },
+  // `quiet` saves without starting a sync, for numbers worked out from logs.
+  saveRewards(card, { quiet = false } = {}) {
+    Profiles.updateActive(p => { p.rewards = card; });
+    if (!quiet) notifyChanged();
+  },
+
+  getRestDays() { return Profiles.getActive().data.restDays || {}; },
+  setRestDay(date, on) {
+    Profiles.updateActive(p => {
+      p.restDays = Object.fromEntries(Object.entries(p.restDays || {}).filter(([d]) => d !== date && d >= shiftDays(isoDate(), -90)));
+      if (on) p.restDays[date] = true;
     });
     notifyChanged();
   },

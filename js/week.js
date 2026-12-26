@@ -28,7 +28,9 @@ const Recap = {
 
     const done = new Set(week.map(l => l.date)).size;
     const first = earlier.reduce((a, l) => (l.date < a ? l.date : a), next);
-    const planned = Scheduler.weekAt(monday).filter(d => (d.exercises || []).length && d.date >= first);
+    // A day rested on purpose isn't a missed one.
+    const rested = Storage.getRestDays();
+    const planned = Scheduler.weekAt(monday).filter(d => (d.exercises || []).length && d.date >= first && !rested[d.date]);
     // Each workout ticks off one planned session: the one it was, even if it
     // was moved to another day, or else the one planned for that date.
     const open = [...planned];
@@ -227,7 +229,8 @@ function todayCardioHTML() {
   const today = Storage.getCardioLog().filter(c => c.date === isoDate());
   return `
     <div class="section-head"><h3>Cardio</h3><button class="text-btn" id="openCardioBtn">Log cardio</button></div>
-    ${today.length ? `<div class="ex-list">${today.map(c => `<div class="ex-item"><span class="ex-item-main"><strong>${escapeHtml(c.type)}</strong></span><span class="ex-item-target"><strong>${Number(c.minutes) || 0} min</strong></span></div>`).join('')}</div>` : '<p class="cardio-empty">None logged today.</p>'}`;
+    ${today.length ? `<div class="ex-list">${today.map(c => `<div class="ex-item"><span class="ex-item-main"><strong>${escapeHtml(c.type)}</strong></span><span class="ex-item-target"><strong>${Number(c.minutes) || 0} min</strong></span></div>`).join('')}</div>` : '<p class="cardio-empty">None logged today.</p>'}
+    <button class="sheet-option rewards-row" id="openRewardsBtn"><strong>Rewards</strong><span>${escapeHtml(rewardsRowText())}</span></button>`;
 }
 
 function wireTodayExtras(panel) {
@@ -236,6 +239,7 @@ function wireTodayExtras(panel) {
   $('#openCardioBtn', panel).onclick = openCardioSheet;
   const recap = $('#recapRow', panel);
   if (recap) recap.onclick = () => Recap.open();
+  $('#openRewardsBtn', panel).onclick = () => switchTab('rewards');
 }
 
 /* ---------------- OLD POSTS (from the Together tab) ---------------- */

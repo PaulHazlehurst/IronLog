@@ -25,6 +25,25 @@ stretches, which can cost strength when held for over a minute.
 The code is in `js/routines.js`. Saved routines and finished dates are in
 `routines` in the profile.
 
+## Rewards
+
+Real-life prizes on the Rewards page, opened from Today. Either person adds one (small 15,
+medium 45, big 90 points) and either can pick it. This is not the old coin
+shop, and old balances stay unused.
+
+A finished week is 10 points for everyone, whatever the size of their plan,
+and a part-finished week earns its share. When both people finish, each gets
+5 more. Extra workouts earn nothing. Deload, lighter, no-equipment and cut
+short sessions count in full, *Rest today instead* counts like a workout,
+and a week covered by the streak freeze counts as finished.
+
+Each person has one card (`rewards` in the profile: prizes, week counts and
+picks) that only they write, read through `Storage.rewardCards()`. With a
+Supabase login the other cards come from `Cloud.partnerCards()`. Week
+counts are worked out from logs and saved without starting a sync, so a
+phone that was only opened never overwrites newer data. `restDays` saves
+the date only, never a reason.
+
 ## How to do each exercise, and a food log with barcode scanning
 
 **How to do it** — in the logger, in Plan and when adding an exercise.
