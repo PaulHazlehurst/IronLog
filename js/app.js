@@ -379,6 +379,7 @@ function switchTab(tab) {
   // Back goes to the screen you came from.
   if (PAGES[tab] && !PAGES[state.activeTab]) state.backTo = state.activeTab;
   state.activeTab = tab;
+  Food.day = null; // The food diary always opens on today.
   $all('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `panel-${tab}`));
   window.scrollTo(0, 0);
   renderActiveTab();
