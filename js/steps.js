@@ -148,32 +148,60 @@ async function openWalkSheet() {
 
 /* ---------------- IPHONE SHORTCUT ---------------- */
 function openHealthSheet() {
+  if (Cloud.linked()) { openCloudHealthSheet(); return; }
   const d = getDeviceRaw();
   openSheetModal('Steps from your iPhone', el => {
     if (!d.githubToken || !d.githubGistId) {
-      el.innerHTML = `<p>Iron Log is a website, and Apple only lets App Store apps read Health. An iPhone Shortcut can pass your steps on instead, using your sync.</p>
-        <p class="helper-text">Turn on Sync between devices in Settings first, then come back here.</p>
+      el.innerHTML = `<p>Iron Log is a website, and Apple only lets App Store apps read Health. An iPhone Shortcut can pass your steps on instead, using your login.</p>
+        <p class="helper-text">Create a login in Settings first, then come back here.</p>
         <div class="sheet-actions"><button class="btn btn-primary btn-big">Open Settings</button></div>`;
-      $('.btn', el).onclick = () => { el.closest('.sheet-overlay').remove(); state.openFolds['Sync between devices'] = true; switchTab('settings'); };
+      $('.btn', el).onclick = () => { el.closest('.sheet-overlay').remove(); state.openFolds['Your login'] = true; switchTab('settings'); };
       return;
     }
     const file = stepsFileFor(Profiles.activeName());
     const url = `https://api.github.com/gists/${d.githubGistId}`;
-    const copy = (label, value) => `<button class="copy-row" data-copy="${escapeHtml(value)}"><span>${label}</span><code>${escapeHtml(value)}</code></button>`;
     el.innerHTML = `
       <p>Apple only lets App Store apps read Health, so a Shortcut on your iPhone reads your steps and passes them on. It takes about five minutes, once.</p>
       <ol class="how-to">
         <li>In the Shortcuts app, make a new shortcut and add <strong>Find Health Samples</strong>. Set the type to Steps, the start date to today, and group by day.</li>
-        <li>Add <strong>Format Date</strong> on the current date, with this custom format. ${copy('Date format', 'yyyy-MM-dd')}</li>
+        <li>Add <strong>Format Date</strong> on the current date, with this custom format. ${copyRow('Date format', 'yyyy-MM-dd')}</li>
         <li>Add <strong>Text</strong> holding the formatted date, a space, then the health samples.</li>
-        <li>Add <strong>Get Contents of URL</strong> with this address and the method PATCH. ${copy('Address', url)}</li>
+        <li>Add <strong>Get Contents of URL</strong> with this address and the method PATCH. ${copyRow('Address', url)}</li>
         <li>Add a header called <strong>Authorization</strong> with the word Bearer, a space, and your GitHub token.</li>
-        <li>For the body pick JSON. Add a dictionary called <strong>files</strong>, inside it a dictionary with this name, and inside that a text field called <strong>content</strong> set to your Text. ${copy('File name', file)}</li>
+        <li>For the body pick JSON. Add a dictionary called <strong>files</strong>, inside it a dictionary with this name, and inside that a text field called <strong>content</strong> set to your Text. ${copyRow('File name', file)}</li>
         <li>Under Automation, run it at a time of day when you’re usually on your phone, and choose Run Immediately. Health can’t be read while the phone is locked.</li>
       </ol>
       <p class="helper-text">Your token is inside this shortcut, so don’t share the shortcut with anyone. Steps show up the next time Iron Log syncs. On Android there’s no built-in way to do this, so type them in or count a walk.</p>`;
-    $all('.copy-row', el).forEach(b => b.onclick = async () => {
-      try { await navigator.clipboard.writeText(b.dataset.copy); toast('Copied.'); } catch (e) { toast('Couldn’t copy. Press and hold the text instead.'); }
-    });
+    wireCopyRows(el);
+  });
+}
+
+const copyRow = (label, value) => `<button class="copy-row" data-copy="${escapeHtml(value)}"><span>${label}</span><code>${escapeHtml(value)}</code></button>`;
+function wireCopyRows(el) {
+  $all('.copy-row', el).forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast('Copied.'); } catch (e) { toast('Couldn’t copy. Press and hold the text instead.'); }
+  });
+}
+
+// With a login the Shortcut sends steps to Supabase. Its key can add steps for
+// this person and nothing else.
+function openCloudHealthSheet() {
+  openSheetModal('Steps from your iPhone', async el => {
+    el.innerHTML = '<p>One moment…</p>';
+    let key;
+    try { key = await Cloud.stepKey(); } catch (e) { el.innerHTML = `<p>${escapeHtml(e.message)}</p>`; return; }
+    el.innerHTML = `
+      <p>Apple only lets App Store apps read Health, so a Shortcut on your iPhone reads your steps and passes them on. It takes about five minutes, once. If you made one for GitHub sync, it needs these new steps.</p>
+      <ol class="how-to">
+        <li>In the Shortcuts app, make a new shortcut and add <strong>Find Health Samples</strong>. Set the type to Steps, the start date to today, and group by day.</li>
+        <li>Add <strong>Format Date</strong> on the current date, with this custom format. ${copyRow('Date format', 'yyyy-MM-dd')}</li>
+        <li>Add <strong>Text</strong> holding the formatted date, a space, then the health samples.</li>
+        <li>Add <strong>Get Contents of URL</strong> with this address and the method POST. ${copyRow('Address', CLOUD_CONFIG.url + '/rest/v1/rpc/add_steps')}</li>
+        <li>Add a header called <strong>apikey</strong> with this value. ${copyRow('apikey', CLOUD_CONFIG.key)}</li>
+        <li>For the body pick JSON and add two text fields: <strong>steps</strong>, set to your Text, and <strong>step_key</strong>, set to this. ${copyRow('step_key', key)}</li>
+        <li>Under Automation, run it at a time of day when you’re usually on your phone, and choose Run Immediately. Health can’t be read while the phone is locked.</li>
+      </ol>
+      <p class="helper-text">Steps show up the next time Iron Log syncs.</p>`;
+    wireCopyRows(el);
   });
 }

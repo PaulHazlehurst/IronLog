@@ -15,6 +15,7 @@ function $all(sel, root = document) { return [...root.querySelectorAll(sel)]; }
 
 let priorityPushTimer = null;
 function pushImmediate() {
+  if (Cloud.linked()) { Cloud.schedule(300); return; }
   if (!Storage.getSettings().githubToken) return;
   // Short enough that no one perceives this as a delay, long enough to
   // collapse a quick burst of actions (log cardio, set a date, log a set, all
@@ -84,16 +85,18 @@ function toggleProfilePanel() {
 
 function renderProfilePanel() {
   const panel = $('#profilePanel');
-  const names = Profiles.list();
   const activeName = Profiles.activeName();
+  // With a login, this phone is one person's. Other profiles stay in storage.
+  const names = Cloud.linked() ? [activeName] : Profiles.list();
   panel.innerHTML = `
     ${names.length === 0 ? '<h2>Welcome to Iron Log</h2><p>Add your name to start. Everyone who shares this app gets their own plan and history.</p>' : ''}
-    ${names.length ? '<h3>Profiles</h3>' : ''}
+    ${names.length && !Cloud.linked() ? '<h3>Profiles</h3>' : ''}
     <div class="profile-list" id="profileListWrap"></div>
-    <div class="row" style="margin-bottom:10px;">
+    ${Cloud.linked() ? (Cloud.active() ? '<button class="btn panel-settings" id="sendPlanBtn">Send my plan</button>' : '<p class="helper-text">You’re signed out, so nothing is syncing.</p>') : `<div class="row" style="margin-bottom:10px;">
       <input id="newProfileName" placeholder="${names.length ? 'Add a person' : 'Your name'}" aria-label="Profile name">
       <button class="btn btn-sm btn-primary" id="createProfileBtn">${names.length ? 'Add' : 'Get started'}</button>
     </div>
+    ${Cloud.available() ? `<button class="text-btn" id="panelLoginBtn">${names.length ? 'Get a private login' : 'I already have a login'}</button>` : ''}`}
     ${names.length > 1 ? `
     <h3>Copy my plan to</h3>
     <div class="row" style="margin-bottom:10px;">
@@ -160,7 +163,23 @@ function renderProfilePanel() {
     }
     listWrap.appendChild(row);
   });
-  $('#createProfileBtn').onclick = () => {
+  const loginBtn = $('#panelLoginBtn');
+  if (loginBtn) loginBtn.onclick = () => openLogin(names.length > 0);
+  const sendPlan = $('#sendPlanBtn');
+  if (sendPlan) sendPlan.onclick = async () => {
+    sendPlan.disabled = true;
+    try {
+      const others = await Cloud.others();
+      if (!others.length) toast('Nobody else has a login yet.');
+      for (const o of others) {
+        if (!confirm(`Send your plan to ${o.name}? They choose whether to use it.`)) continue;
+        await Cloud.sharePlan(o.user_id);
+        toast(`Sent to ${escapeHtml(o.name)}.`);
+      }
+    } catch (e) { toast(escapeHtml(e.message)); }
+    sendPlan.disabled = false;
+  };
+  if ($('#createProfileBtn')) $('#createProfileBtn').onclick = () => {
     const name = $('#newProfileName').value.trim();
     if (!name) return;
     const wasEmpty = names.length === 0;
@@ -971,7 +990,24 @@ function isLoggingWorkout() {
   return !!document.querySelector('#workoutModeOverlay');
 }
 
+// A silent background sync shouldn't yank the screen out from under someone
+// mid-typing into a form (e.g. the plan builder), or reset a rest timer that's
+// counting down between sets. The fresh data is already saved locally either
+// way, it'll just show up next time this tab naturally re-renders.
+function redrawAfterSync(silent) {
+  applyTheme();
+  renderProfileButton();
+  const activeEl = document.activeElement;
+  const isTyping = activeEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName);
+  const hasRunningTimer = !!document.querySelector('#restCountdown');
+  if (!silent || !(isTyping || hasRunningTimer || hasOpenTransientForm() || isLoggingWorkout())) renderActiveTab();
+}
+
 async function syncNow(silent) {
+  if (Cloud.linked()) {
+    if (Cloud.active()) await Cloud.sync(); // redraws by itself if anything changed
+    return;
+  }
   const s = Storage.getSettings();
   if (!s.githubToken) return;
   if (Sync.hasPendingLocalChanges()) {
@@ -980,28 +1016,16 @@ async function syncNow(silent) {
   } else {
     if (!silent) toast('Checking GitHub for updates…');
     const res = await Sync.pull();
-    if (res.ok) {
-      applyTheme();
-      renderProfileButton();
-      // A silent background sync shouldn't yank the screen out from under
-      // someone mid-typing into a form (e.g. the plan builder), or reset
-      // a rest timer that's actively counting down between sets — the
-      // fresh data is already saved locally either way, it'll just show up
-      // next time this tab naturally re-renders instead of right this second.
-      const activeEl = document.activeElement;
-      const isTyping = activeEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName);
-      const hasRunningTimer = !!document.querySelector('#restCountdown');
-      if (!silent || !(isTyping || hasRunningTimer || hasOpenTransientForm() || isLoggingWorkout())) renderActiveTab();
-    }
+    if (res.ok) redrawAfterSync(silent);
   }
 }
 
 // Shared throttle so the visibility-change trigger and the periodic timer
 // below don't double up on the same short window.
-function maybeAutoSync() {
+function maybeAutoSync(everyMs = 6000) {
   if (!Storage.hasAnyProfile() || document.visibilityState !== 'visible') return;
   const now = Date.now();
-  if (now - lastAutoSyncCheck < 6000) return;
+  if (now - lastAutoSyncCheck < everyMs) return;
   lastAutoSyncCheck = now;
   syncNow(true);
 }
@@ -1010,12 +1034,14 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if ($('#workoutModeOverlay')) requestWakeLock();
   maybeAutoSync();
+  offerWaitingPlans();
 });
+window.addEventListener('online', () => maybeAutoSync(0));
 
 // While the app is open and visible, quietly check for updates every so
 // often — this is what gets a partner's change to show up without needing
 // to background/foreground the app or force-quit and reopen it.
-setInterval(maybeAutoSync, 12000);
+setInterval(() => maybeAutoSync(Cloud.linked() ? 45000 : 6000), 12000);
 
 function calcPlates(targetWeight, settings) {
   const perSideNeeded = (targetWeight - settings.barWeight) / 2;
@@ -1284,8 +1310,9 @@ function renderSettingsTab() {
       <div id="aiTestResult"></div>
       </div>
     </details>
-    <details class="fold" data-fold="Sync between devices"${state.openFolds['Sync between devices'] ? ' open' : ''}>
-      <summary>Sync between devices</summary>
+    ${loginFoldHTML()}
+    ${Cloud.linked() ? '' : `<details class="fold" data-fold="Sync between devices"${state.openFolds['Sync between devices'] ? ' open' : ''}>
+      <summary>${Cloud.available() ? 'Old GitHub sync' : 'Sync between devices'}</summary>
       <div class="fold-body">
       <p class="helper-text">Stores your plan and logs in a private Gist on your GitHub account. Any device with the same token stays in sync automatically — never your API keys. Create a token at
         <a href="https://github.com/settings/tokens/new?description=Iron%20Log%20sync&scopes=gist" target="_blank" rel="noopener">github.com/settings/tokens/new</a>
@@ -1299,7 +1326,7 @@ function renderSettingsTab() {
       </div>
       <p class="helper-text" id="syncStatus">${s.githubLastSync ? `Last synced: ${new Date(s.githubLastSync).toLocaleString()}` : 'Not synced yet.'}</p>
       </div>
-    </details>
+    </details>`}
     <details class="fold" data-fold="Backup"${state.openFolds['Backup'] ? ' open' : ''}>
       <summary>Backup</summary>
       <div class="fold-body">
@@ -1308,7 +1335,7 @@ function renderSettingsTab() {
         <button class="btn" id="importBtn">Import a profile</button>
         <input type="file" id="importFile" accept="application/json" style="display:none;">
       </div>
-      <p class="helper-text">Exports only your currently active profile (${Profiles.activeName() || 'none selected'}). Importing adds it as a new profile rather than overwriting — handy for moving a profile to a fresh browser.</p>
+      <p class="helper-text">Exports only your currently active profile (${Profiles.activeName() || 'none selected'}). ${Cloud.linked() ? 'Importing replaces everything in your login with the file.' : 'Importing adds it as a new profile rather than overwriting — handy for moving a profile to a fresh browser.'}</p>
       ${Storage.getPosts().length || Storage.getKeepsakes().length ? `<p class="helper-text">Everything from the old Together tab is still saved.</p><button class="btn btn-sm" id="oldPostsBtn">Old posts and photos</button>` : ''}
       </div>
     </details>
@@ -1399,6 +1426,70 @@ function renderSettingsTab() {
   $('#setDeload').onchange = e => { const c = Storage.getCycle(); c.deloadEvery = Math.max(2, Number(e.target.value) || 5); Storage.saveCycle(c); renderPageTitle(); toast('Saved.'); };
   $('#setPeak').onchange = e => { const c = Storage.getCycle(); c.peakEvery = Math.max(0, Number(e.target.value) || 0); Storage.saveCycle(c); toast('Saved.'); };
 
+  wireLoginFold(panel);
+  if (!Cloud.linked()) wireGistSettings();
+
+  const oldPosts = $('#oldPostsBtn');
+  if (oldPosts) oldPosts.onclick = openOldPosts;
+  $('#exportBtn').onclick = () => Storage.exportAll();
+  $('#importBtn').onclick = () => $('#importFile').click();
+  $('#importFile').onchange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (Cloud.linked() && !confirm('Replace everything in your login with this file?')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const ok = Storage.importAll(reader.result);
+      toast(ok ? 'Import successful.' : 'Import failed — check the file.');
+      renderActiveTab();
+    };
+    reader.readAsText(file);
+  };
+  $('#forceRefreshBtn').onclick = async () => {
+    toast('Clearing cache and checking for updates…');
+    try {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(r => r.unregister()));
+      }
+      if ('caches' in window) {
+        const names = await caches.keys();
+        await Promise.all(names.map(n => caches.delete(n)));
+      }
+    } catch (e) { console.error(e); }
+    window.location.reload();
+  };
+  $('#restoreBtn').onclick = () => {
+    const text = $('#restoreTextarea').value.trim();
+    if (!text) { toast('Paste the JSON first.'); return; }
+    const result = Storage.restoreFromRawBackup(text);
+    if (result.ok) {
+      toast(`Restored ${result.count} profile${result.count === 1 ? '' : 's'}.`);
+      $('#restoreTextarea').value = '';
+      applyTheme();
+      renderProfileButton();
+      renderActiveTab();
+      renderSettingsTab();
+    } else {
+      toast(result.message);
+    }
+  };
+  $('#wipeBtn').onclick = async () => {
+    if (confirm(`This erases every profile, plan, log, and setting on this device. ${Cloud.linked() ? 'What your login has already synced stays there. Cycle data and “This hurt” marks are only here, so they’re gone.' : 'This cannot be undone.'} Continue?`)) {
+      if (Cloud.signedIn()) await Cloud.signOut();
+      Storage.wipeAll();
+      toast('All data erased.');
+      applyTheme();
+      renderProfileButton();
+      renderProfilePanel();
+      $('#profilePanel').style.display = 'block';
+      renderActiveTab();
+    }
+  };
+}
+
+// The older sync, for devices that haven't moved to a login.
+function wireGistSettings() {
   $('#setGithubToken').onchange = async (e) => {
     const token = e.target.value.trim();
     const cur = Storage.getSettings();
@@ -1436,62 +1527,6 @@ function renderSettingsTab() {
     const res = await Sync.push();
     toast(res.message);
     renderSettingsTab();
-  };
-
-  const oldPosts = $('#oldPostsBtn');
-  if (oldPosts) oldPosts.onclick = openOldPosts;
-  $('#exportBtn').onclick = () => Storage.exportAll();
-  $('#importBtn').onclick = () => $('#importFile').click();
-  $('#importFile').onchange = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const ok = Storage.importAll(reader.result);
-      toast(ok ? 'Import successful.' : 'Import failed — check the file.');
-      renderActiveTab();
-    };
-    reader.readAsText(file);
-  };
-  $('#forceRefreshBtn').onclick = async () => {
-    toast('Clearing cache and checking for updates…');
-    try {
-      if ('serviceWorker' in navigator) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map(r => r.unregister()));
-      }
-      if ('caches' in window) {
-        const names = await caches.keys();
-        await Promise.all(names.map(n => caches.delete(n)));
-      }
-    } catch (e) { console.error(e); }
-    window.location.reload();
-  };
-  $('#restoreBtn').onclick = () => {
-    const text = $('#restoreTextarea').value.trim();
-    if (!text) { toast('Paste the JSON first.'); return; }
-    const result = Storage.restoreFromRawBackup(text);
-    if (result.ok) {
-      toast(`Restored ${result.count} profile${result.count === 1 ? '' : 's'}. Push to GitHub in the sync card above to make it official.`);
-      $('#restoreTextarea').value = '';
-      applyTheme();
-      renderProfileButton();
-      renderActiveTab();
-      renderSettingsTab();
-    } else {
-      toast(result.message);
-    }
-  };
-  $('#wipeBtn').onclick = () => {
-    if (confirm('This erases every profile, plan, log, and setting on this device. This cannot be undone. Continue?')) {
-      Storage.wipeAll();
-      toast('All data erased.');
-      applyTheme();
-      renderProfileButton();
-      renderProfilePanel();
-      $('#profilePanel').style.display = 'block';
-      renderActiveTab();
-    }
   };
 }
 
@@ -1556,7 +1591,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   applyTheme();
   if (Storage.hasAnyProfile()) {
     if (Exercises.tidyPlan()) { pushImmediate(); if (hadProfile && !isLoggingWorkout()) renderActiveTab(); }
-    if (!hadProfile) switchTab('today');
+    if (!hadProfile) { $('#profilePanel').style.display = 'none'; switchTab('today'); } // sync brought it back
     askForBodyIfMissing();
   }
+  Reminders.refresh();
+  offerWaitingPlans();
 });
