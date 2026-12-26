@@ -1,5 +1,36 @@
 # Iron Log — personal workout hub
 
+## Strength ranks and lift goals
+
+**Ranks** (Progress, Strength): Bronze, Silver, Gold, Platinum, Diamond,
+Master, Grandmaster. A rank estimates how many adults of your sex, age and
+weight you out-lift; the cut-offs are 0, 40, 60, 75, 88, 95 and 99%. The
+overall rank averages the lifts you have. Each lift also shows how you
+compare with people who lift, and the weight that earns the next rank.
+
+It is an estimate, because nobody has tested the general public on these
+lifts. `js/ranks.js` blends the share of adults who strength train (CDC),
+the lifts logged on Strength Level for those people, and a study of 147
+untrained adults for everyone else. Only a chest press was measured in the
+untrained group, so the other four lifts assume the same gap.
+
+Checked against the Cooper Clinic bench norms (a fitter group, on a
+machine) for ages 20 to 29: their 95th percentile comes out as 94 for men
+and 91 for women, but their median as 67 and 75. So the lower ranks are
+probably generous and the top ones are closer.
+
+This replaces the Beginner to Elite table, which had no traceable source.
+Ranks use estimated max, not the heaviest set, count exercises no longer
+in the plan, and convert kg and lb. The Advanced Tier trophy is now Heavy
+Metal, for Platinum on any lift.
+
+**Goals** (Progress, Lifts): set a weight for some reps, or reps for
+bodyweight moves. The date is a straight line through the last 12 weeks of
+normal sessions. It needs four sessions over three weeks, and says so when
+a lift is flat, stale or more than a year away. A goal is reached only when
+you log it, not when the estimate gets there. Only the target is saved
+(`goals` in the profile); past logs are never changed.
+
 ## A color for every section
 
 Each of the five tabs takes the color of a competition plate: Today is

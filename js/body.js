@@ -36,7 +36,11 @@ const RESEARCH = {
   benito: ['Benito 2020, muscle gained from lifting in men, 111 studies', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7068252/'],
   hagstrom: ['Hagstrom 2020, strength and muscle gained from lifting in women', 'https://link.springer.com/article/10.1007/s40279-019-01247-x'],
   murphy: ['Murphy and Koehler 2022, energy deficits and lean mass', 'https://pubmed.ncbi.nlm.nih.gov/34623696/'],
-  steps: ['Ding 2025, daily steps and health, Lancet Public Health', 'https://pubmed.ncbi.nlm.nih.gov/40713949/']
+  steps: ['Ding 2025, daily steps and health, Lancet Public Health', 'https://pubmed.ncbi.nlm.nih.gov/40713949/'],
+  cdcStrength: ['CDC 2020, share of adults who do strength training, by age and sex', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC9098242/'],
+  strengthLevel: ['Strength Level, lifts logged by its users, by bodyweight', 'https://strengthlevel.com/strength-standards'],
+  untrained: ['Stanelle 2021, chest press max in 147 untrained adults', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC9219326'],
+  cooper: ['Cooper Institute 2013, bench press for bodyweight by age', 'https://fitnessnorms.com/strength/cooper-bench-press/']
 };
 
 function researchListHTML(keys) {

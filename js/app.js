@@ -314,13 +314,6 @@ function targetFor(ex, logs) {
   return Progression.nextPrescription(ex, logsForExercise(ex, logs), Progression.weekType(cycle, Progression.weekNumberFor(cycle, isoDate())));
 }
 
-// The heaviest weight lifted on anything that counts toward a strength level.
-function bestForLift(lift, plan, logs) {
-  const ix = Exercises.index();
-  const ids = new Set(Object.values(plan.days).flat().filter(e => e.standardLift === lift).map(e => ix.idOf(e)));
-  return Math.max(0, ...logs.flatMap(l => (l.exercises || []).filter(e => ids.has(ix.idOf(e))).map(e => Progression.topSetOf(e).weight)));
-}
-
 function bestOneRmEver(ex, logs) {
   const entries = logsForExercise(ex, logs);
   let best = { oneRm: 0, date: null };
@@ -2065,17 +2058,6 @@ function countAllTimePRs(logs) {
   return prCount;
 }
 
-function hasAdvancedTier(plan, logs, settings) {
-  return Standards.allLifts().some(lift => {
-    const best = bestForLift(lift, plan, logs);
-    const manual = settings.manualLifts?.[lift] || 0;
-    const lifted = best || manual;
-    if (!lifted) return false;
-    const result = Standards.tierFor(lift, settings.gender, settings.bodyweight, lifted);
-    return result.tier === 'Advanced' || result.tier === 'Elite';
-  });
-}
-
 function computeBadges(logs, plan, settings) {
   const total = Consistency.totalSessions(logs);
   const streak = Consistency.currentStreakWeeks(logs);
@@ -2089,87 +2071,12 @@ function computeBadges(logs, plan, settings) {
     { icon: '🏋️', label: 'Iron Regular', unlocked: total >= 50, hint: '50 sessions' },
     { icon: '🥇', label: 'New Max', unlocked: prCount >= 1, hint: 'Any PR' },
     { icon: '⚡', label: 'Serial PR Setter', unlocked: prCount >= 5, hint: '5 PRs' },
-    { icon: '📈', label: 'Advanced Tier', unlocked: hasAdvancedTier(plan, logs, settings), hint: 'Advanced+ on any lift' },
+    { icon: '📈', label: 'Heavy Metal', unlocked: Ranks.summary().lifts.some(l => l.level >= 3), hint: 'Platinum on any lift' },
     { icon: '🍽️', label: 'Well Fed', unlocked: Object.keys(body.onTarget).length >= 14, hint: '14 days on target' },
     { icon: '👟', label: 'On Foot', unlocked: Object.values(body.steps).filter(d => d.n >= body.stepGoal).length >= 14, hint: '14 step goals met' },
     { icon: '📏', label: 'Measured Up', unlocked: Object.values(body.measures).some(m => m.length >= 3), hint: 'Measure a muscle 3 times' },
     { icon: '🎨', label: 'Explorer', unlocked: (settings.stylesTried || []).length >= 3, hint: 'Try 3 styles' }
   ];
-}
-
-/* ---------------- STATS TAB ---------------- */
-function renderStatsTab() {
-  const settings = Storage.getSettings();
-  const logs = Storage.getLogs();
-  const plan = Storage.getPlan();
-  const manual = settings.manualLifts || {};
-  const panel = $('#panel-stats');
-  const ranked = Standards.allLifts().map(lift => {
-    const lifted = bestForLift(lift, plan, logs) || manual[lift] || 0;
-    const r = Standards.tierFor(lift, settings.gender, settings.bodyweight, lifted);
-    return { lift, lifted, ...r, level: TIER_ORDER.indexOf(r.tier) };
-  }).filter(r => r.lifted).sort((a, b) => b.level - a.level);
-  const top = ranked[0], steps = TIER_ORDER.length - 1;
-  panel.innerHTML = `
-    ${top ? `<section class="hero">
-      <div class="hero-head"><h2>Best for your size: ${top.lift.toLowerCase() === 'ohp' ? 'overhead press' : top.lift.toLowerCase()}</h2>
-      ${Plate.face(Array.from({ length: steps }, (_, i) => (i < top.level ? 'on' : 'off')), top.level, `of ${steps}`, `Level ${top.level} of ${steps}`)}</div>
-      <div class="big-word tier-word">${top.tier}</div>
-      <p>${top.nextTier ? `${top.toNext} ${settings.units} more gets you to ${top.nextTier}.` : 'That’s the top level.'}</p>
-    </section>` : ''}
-    <div id="tierCards" class="tier-list"></div>
-    <button class="link-row" id="statEdit"><span>Compared with ${settings.gender === 'female' ? 'women' : 'men'} at ${settings.bodyweight} ${settings.units}. Change</span></button>
-    <div class="section-head"><h3>Weekly sets per muscle</h3></div>
-    <div id="volumeRows" class="meter-list"></div>
-    <p class="helper-text">Based on your plan and general effective-volume ranges. A guide, not a rule.</p>
-  `;
-
-  $('#statEdit').onclick = () => openBodySetup({ onDone: renderActiveTab });
-
-  const cardsWrap = $('#tierCards');
-  Standards.allLifts().forEach(lift => {
-    const best = bestForLift(lift, plan, logs);
-    const usingManual = best === 0;
-    const lifted = usingManual ? (manual[lift] || 0) : best;
-    const s = Storage.getSettings();
-    const result = Standards.tierFor(lift, s.gender, s.bodyweight, lifted);
-    const card = document.createElement('div');
-    const level = TIER_ORDER.indexOf(result.tier);
-    card.className = 'tier-row';
-    card.innerHTML = `
-      <div class="tier-top"><strong>${lift}</strong><span>${lifted ? `${lifted} ${s.units}` : ''}</span></div>
-      <div class="tier-scale" role="img" aria-label="${result.tier}">${TIER_ORDER.slice(1).map((t, i) => `<i class="${i < level ? 'on' : ''}"></i>`).join('')}</div>
-      <div class="tier-bottom"><span>${lifted ? result.tier : 'Not logged yet'}</span><span>${lifted && result.nextTier ? `${result.toNext} ${s.units} to ${result.nextTier}` : ''}</span></div>
-      ${usingManual ? `<input type="number" inputmode="decimal" placeholder="Enter your best, ${s.units}" aria-label="Your best ${lift}" value="${manual[lift] || ''}" data-lift="${lift}" class="manual-lift-input">` : ''}
-    `;
-    cardsWrap.appendChild(card);
-  });
-
-  $all('.manual-lift-input', cardsWrap).forEach(input => {
-    input.onchange = (e) => {
-      const s = Storage.getSettings();
-      s.manualLifts = s.manualLifts || {};
-      s.manualLifts[e.target.dataset.lift] = Number(e.target.value) || 0;
-      Storage.saveSettings(s);
-      renderStatsTab();
-    };
-  });
-
-  const volumes = Volume.weeklySetsByMuscle(plan);
-  const volWrap = $('#volumeRows');
-  MUSCLES.forEach(m => {
-    const sets = volumes[m] || 0;
-    const lm = VOLUME_LANDMARKS[m];
-    const status = Volume.classify(m, sets);
-    const row = document.createElement('div');
-    row.className = 'meter-row';
-    row.innerHTML = `
-      <span>${m}</span>
-      ${Charts.bar(sets, lm.mrv, status.color)}
-      <span class="meter-value" title="${status.label}">${sets}<small>${status.short}</small></span>
-    `;
-    volWrap.appendChild(row);
-  });
 }
 
 /* ---------------- SETTINGS TAB ---------------- */
@@ -2325,7 +2232,7 @@ function renderSettingsTab() {
   renderLookPickers(renderSettingsTab);
 
   $('#setUnits').onchange = e => {
-    save(s => { s.bodyweight = Body.convertWeight(s.bodyweight, s.units, e.target.value); s.units = e.target.value; });
+    save(s => { s.bodyweight = Body.convertWeight(s.bodyweight, s.units, e.target.value); s.manualLifts = Object.fromEntries(Object.entries(s.manualLifts || {}).map(([k, v]) => [k, Body.convertWeight(v, s.units, e.target.value)])); s.units = e.target.value; });
     renderSettingsTab();
   };
   $('#setBw').onchange = e => { if (Number(e.target.value) > 0) { Storage.setBodyweight(Number(e.target.value)); toast('Saved.'); } };

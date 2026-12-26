@@ -122,8 +122,8 @@ function openExerciseSettings(def, day, { slot = null, replace = false } = {}) {
         ${bodyweight ? '' : `<label for="exJump">Smallest weight jump, ${unit}</label><input id="exJump" type="number" inputmode="decimal" min="0" step="any" value="${settings.exerciseJumps?.[id] ?? ''}" placeholder="${Loads.step({ ...probe, exerciseDefId: `${id}-default` })}">
         <p class="helper-text">Leave empty to use your plates, dumbbells and machines from Settings.</p>`}
         <div class="row">
-          <div><label for="exStandard">Counts toward strength level</label>
-            <select id="exStandard"><option value="">None</option>${Standards.allLifts().map(l => `<option ${from.standardLift === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div><label for="exStandard">Counts toward strength rank</label>
+            <select id="exStandard"><option value="">None</option>${Object.entries(RANK_LIFTS).map(([l, name]) => `<option value="${l}" ${from.standardLift === l ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
           <div><label for="exSetStyle">Last set</label>
             <select id="exSetStyle"><option value="standard">Normal</option>${Object.entries(ADVANCED_SET_LABELS).map(([key, label]) => `<option value="${key}" ${from.defaultSetStyle === key ? 'selected' : ''}>${label}${key === ADVANCED_SET_SUGGESTIONS[def.muscle] ? ', suggested' : ''}</option>`).join('')}</select></div>
         </div>

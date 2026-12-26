@@ -127,6 +127,7 @@ function defaultProfile() {
     vacationOverrides: {}, // { 'YYYY-MM-DD': [bodyweight substitute exercises] } — a one-day-only swap, plan is untouched
     settings: defaultProfileSettings(),
     body: defaultBody(),
+    goals: [], // [{ id, exerciseDefId, name, equipment, unit, weight, reps, createdOn }] — weight 0 means a reps-only goal
     exerciseLibrary: [], // [{id, name, muscle, equipment, type, lowerBody, createdAt}]
     wellness: {
       waterLog: {},      // { 'YYYY-MM-DD': true }
@@ -377,6 +378,9 @@ const Storage = {
     saveDeviceRaw(device);
     if (shouldNotify) notifyChanged();
   },
+
+  getGoals() { return Profiles.getActive().data.goals || []; },
+  saveGoals(goals) { Profiles.updateActive(p => { p.goals = goals; }); notifyChanged(); },
 
   getCycle() { return Profiles.getActive().data.cycle || defaultProfile().cycle; },
   saveCycle(c) { Profiles.updateActive(p => p.cycle = c); notifyChanged(); },

@@ -692,17 +692,33 @@ body:has(.sheet-overlay) .toast, .logger-open .toast { bottom: auto; top: calc(6
 .badge-tile:not(.unlocked) .badge-label { color: var(--text-dim); font-weight: 500; }
 .badge-hint { color: var(--text-dim); font-size: 13px; }
 
-.tier-row { padding: 16px 0; border-bottom: 1px solid var(--border); }
-.tier-row:first-child { padding-top: 6px; }
 .tier-top, .tier-bottom { display: flex; justify-content: space-between; gap: 12px; }
 .tier-top { font-size: 18px; font-weight: 700; }
 .tier-bottom { color: var(--text-dim); font-size: 14px; }
-.tier-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; margin: 9px 0 7px; }
-.tier-scale i { height: 8px; border-radius: 2px; background: var(--surface-2); }
-.tier-scale i:first-child { border-radius: 4px 2px 2px 4px; }
-.tier-scale i:last-child { border-radius: 2px 4px 4px 2px; }
-.tier-scale i.on { background: var(--accent); }
 .manual-lift-input { margin-top: 10px; background: var(--surface); }
+.rank-hero .rank-plate { flex-shrink: 0; }
+.rank-hero .tier-word { margin-top: -26px; }
+@media (max-width: 440px) { .rank-hero .tier-word { margin-top: 0; } }
+.arriving .rank-hero .rank-plate { animation: plateRoll 0.65s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+.rank-hero .rank-closest { color: var(--text); font-weight: 600; }
+.rank-row { display: grid; grid-template-columns: 44px 1fr; gap: 14px; padding: 18px 0; border-bottom: 1px solid var(--border); }
+.rank-row:first-child { padding-top: 6px; }
+.rank-row .muscle-bar-track, .goal-row .muscle-bar-track { display: block; margin: 9px 0 7px; }
+.rank-row .muscle-bar-fill, .goal-row .muscle-bar-fill { display: block; background: var(--accent); }
+.rank-row.unranked .tier-top span { color: var(--text-dim); font-weight: 500; font-size: 15px; }
+.rank-versus { margin-top: 6px; color: var(--text-dim); font-size: 14px; }
+.rank-blank { width: 44px; height: 44px; border: 2px dashed var(--border); border-radius: 50%; }
+.rank-ladder > div { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: 12px; }
+.rank-ladder > div.now { background: var(--surface); }
+.rank-ladder span { margin-left: auto; color: var(--text-dim); font-size: 14px; }
+.rank-how p { margin-bottom: 12px; color: var(--text-dim); }
+.goal-row { display: block; width: 100%; padding: 14px 0; background: none; border: none; color: var(--text); text-align: left; }
+.goal-row + .goal-row { border-top: 1px solid var(--border); }
+.goal-row .tier-top strong { min-width: 0; overflow-wrap: anywhere; }
+.goal-row .tier-top strong + strong { flex-shrink: 0; }
+.goal-row.done .muscle-bar-fill { background: var(--success); }
+.goal-empty, .goal-open { width: 100%; }
+.goal-open { margin-top: 16px; }
 
 .bodymap-wrap { display: flex; justify-content: center; margin: 18px 0 14px; }
 .bodymap { width: 100%; max-width: 340px; height: auto; }
