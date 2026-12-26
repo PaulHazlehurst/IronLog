@@ -1027,6 +1027,49 @@ label.spaced { margin-top: 18px; }
   animation: confettiFall 1.8s ease-in forwards;
 }
 
+/* ============================================================
+   ROUTINES — the page, one routine, and the player
+   ============================================================ */
+.tab-panel > .routine-kind { margin-bottom: 16px; }
+.routine-ask > input { margin-top: 16px; }
+.routine-ask .builder-chip-group { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.routine-length { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; }
+.routine-length label { margin: 0; font-size: 16px; }
+.routine-length .stepper { width: 176px; }
+.routine-length .stepper button, .routine-length .stepper input { height: 50px; min-height: 50px; }
+.routine-length .stepper input { font-size: 26px; }
+.routine-yoga { display: flex; align-items: center; gap: 12px; min-height: 48px; margin: 6px 0 0; color: var(--text); font-size: 16px; }
+.routine-yoga input { width: 22px; height: 22px; min-height: 0; margin: 0; accent-color: var(--text); }
+.routine-ask .btn { margin-top: 14px; }
+.routine-ask .routine-message { margin-top: 12px; color: var(--text); font-size: 15px; }
+.routine-ask .routine-message:empty { display: none; }
+.routine-actions { margin: 0 0 22px; }
+.routine-note, .routine-care { margin: 0 0 18px; padding: 14px 16px; background: var(--surface-2); border-radius: var(--radius-sm); font-size: 15px; }
+.routine-note > p { margin-top: 4px; }
+.routine-steps { margin: 0 0 18px; padding: 0; list-style: none; }
+.routine-steps li { padding: 13px 0; border-top: 1px solid var(--border); }
+.routine-steps .routine-round { padding: 20px 0 8px; font-weight: 700; }
+.routine-steps li > div { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; }
+.routine-steps strong { font-size: 17px; font-weight: 600; }
+.routine-steps span { flex-shrink: 0; color: var(--text-dim); font-size: 14px; }
+.routine-steps p { margin-top: 3px; color: var(--text-dim); font-size: 15px; }
+
+.player-count { flex: 1; text-align: center; color: var(--text-dim); font-size: 15px; }
+.player-body { display: flex; flex-direction: column; }
+.player-body h2 { font-size: 32px; }
+.player-side { margin-top: 6px; font-size: 19px; font-weight: 600; }
+.player-how { margin-top: 12px; font-size: 18px; }
+.player-body .player-time { margin-top: auto; margin-bottom: 0; text-align: center; flex-shrink: 0; }
+.player-state { color: var(--text-dim); font-size: 17px; font-weight: 600; }
+.player-clock { font-family: var(--font-display); font-size: clamp(84px, 30vw, 132px); font-weight: 800; line-height: 1.05; }
+.player-bar { height: 8px; margin-top: 12px; border-radius: 4px; background: var(--border); overflow: hidden; }
+.player-bar i { display: block; height: 100%; background: var(--text); transform-origin: left; }
+.player-next { margin-top: 16px; min-height: 24px; color: var(--text-dim); text-align: center; }
+.player-buttons { margin-top: 0; }
+.player-buttons .btn { min-height: 58px; }
+.player-done { justify-content: center; }
+.player .logger-foot .btn + .btn-big { margin-top: 10px; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

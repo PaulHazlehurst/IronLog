@@ -128,6 +128,7 @@ function defaultProfile() {
     settings: defaultProfileSettings(),
     body: defaultBody(),
     goals: [], // [{ id, exerciseDefId, name, equipment, unit, weight, reps, createdOn }] — weight 0 means a reps-only goal
+    routines: { saved: [], done: [] }, // see js/routines.js; saved: [{ id, kind, title, topic, by, note, steps }], done: [{ id, date, title, minutes }]
     exerciseLibrary: [], // [{id, name, muscle, equipment, type, lowerBody, createdAt}]
     wellness: {
       waterLog: {},      // { 'YYYY-MM-DD': true }
@@ -381,6 +382,15 @@ const Storage = {
 
   getGoals() { return Profiles.getActive().data.goals || []; },
   saveGoals(goals) { Profiles.updateActive(p => { p.goals = goals; }); notifyChanged(); },
+
+  getRoutines() { return { saved: [], done: [], ...(Profiles.getActive().data.routines || {}) }; },
+  updateRoutines(mutator) {
+    Profiles.updateActive(p => {
+      p.routines = { saved: [], done: [], ...(p.routines || {}) };
+      mutator(p.routines);
+    });
+    notifyChanged();
+  },
 
   getCycle() { return Profiles.getActive().data.cycle || defaultProfile().cycle; },
   saveCycle(c) { Profiles.updateActive(p => p.cycle = c); notifyChanged(); },
