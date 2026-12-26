@@ -111,6 +111,7 @@ function openExerciseSettings(def, day, { slot = null, replace = false, onSaved 
 
   openSheetModal(escapeHtml(def.name), (body, close) => {
     body.innerHTML = `
+      ${Guides.for(probe) ? '<button class="text-btn guide-open" id="exGuideBtn">How to do it</button>' : ''}
       <p class="helper-text">${exerciseSubtitle(def)}. ${isEdit ? `On ${day}s.` : `${replace ? `Replaces ${escapeHtml(slot.name)} on` : 'Repeats every'} ${day}${replace ? 's' : ''}.`}</p>
       ${last ? `<p class="picked-up"><strong>Picks up from ${relativeDay(last.date)}</strong>${escapeHtml(summarizeSets(last.sets, unit, countedIn(def)))}</p>` : ''}
       <div class="row trio">
@@ -131,6 +132,8 @@ function openExerciseSettings(def, day, { slot = null, replace = false, onSaved 
       </div></details>
       <div class="sheet-actions"><button class="btn btn-primary btn-big" id="saveExerciseBtn">${isEdit ? 'Save' : replace ? 'Replace' : `Add to ${day}`}</button></div>`;
 
+    const guideBtn = $('#exGuideBtn', body);
+    if (guideBtn) guideBtn.onclick = () => Guides.open(probe);
     $('#saveExerciseBtn', body).onclick = () => {
       const num = sel => Math.round(Number($(sel, body)?.value) || 0);
       const sets = num('#exSets'), repLow = num('#exRepLow'), repHigh = num('#exRepHigh');
