@@ -578,6 +578,22 @@ body:has(.sheet-overlay) .toast, .logger-open .toast { bottom: auto; top: calc(6
 .freeze-line { display: flex; gap: 14px; padding: 16px; background: var(--surface-2); border-radius: var(--radius-sm); }
 .freeze-line .icon { flex-shrink: 0; width: 26px; height: 26px; opacity: 0.45; }
 .freeze-line p { margin-top: 4px; color: var(--text-dim); }
+
+/* ---------------- REWARDS ---------------- */
+.reward-bar { display: block; width: 100%; height: auto; margin-top: 18px; }
+.plate-in.from-left { animation-name: plateInLeft; }
+@keyframes plateInLeft { from { transform: translateX(-70px); opacity: 0; } }
+.plate-empty { fill: var(--bg); stroke: var(--text-dim); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.reward-bar rect[fill="var(--plate-white)"] { stroke: var(--bar); stroke-width: 1; }
+.reward-sides { display: flex; justify-content: space-between; gap: 16px; margin-top: 12px; color: var(--text-dim); font-size: 15px; }
+.reward-sides span { min-width: 0; overflow-wrap: anywhere; }
+.reward-sides span + span { text-align: right; }
+.reward-sides strong { display: block; color: var(--text); font-size: 17px; }
+.ex-item .can-pick { color: var(--success); }
+.prize-sizes button { height: auto; min-height: 56px; }
+.prize-sizes span { display: block; font-size: 14px; font-weight: 500; }
+.rewards-how { margin-top: 28px; }
+.rewards-how p + p { margin-top: 12px; }
 .old-post { padding: 14px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .old-post span { color: var(--text-dim); font-size: 14px; }
 .old-post img { display: block; max-width: 100%; margin-top: 10px; border-radius: var(--radius-sm); }

@@ -28,7 +28,9 @@ const Recap = {
 
     const done = new Set(week.map(l => l.date)).size;
     const first = earlier.reduce((a, l) => (l.date < a ? l.date : a), next);
-    const planned = Scheduler.weekAt(monday).filter(d => (d.exercises || []).length && d.date >= first);
+    // A day rested on purpose isn't a missed one.
+    const rested = Storage.getRestDays();
+    const planned = Scheduler.weekAt(monday).filter(d => (d.exercises || []).length && d.date >= first && !rested[d.date]);
     // Each workout ticks off one planned session: the one it was, even if it
     // was moved to another day, or else the one planned for that date.
     const open = [...planned];

@@ -110,9 +110,9 @@ function setVolume(s) {
 
 function weekStripHTML(logs) {
   const today = isoDate();
-  const logged = new Set(logs.map(l => l.date));
+  const logged = new Set(logs.map(l => l.date)), rested = Storage.getRestDays();
   return `<div class="week-strip">${Scheduler.weekAt(today).map(d => {
-    const planned = (d.exercises || []).length > 0;
+    const planned = (d.exercises || []).length > 0 && !rested[d.date];
     const status = logged.has(d.date) ? 'trained' : planned ? 'planned' : 'rest';
     const day = new Date(d.date + 'T00:00:00');
     return `<div class="week-day ${status}${d.date === today ? ' is-today' : ''}" title="${weekdayName(d.date)}: ${status}">
@@ -121,6 +121,7 @@ function weekStripHTML(logs) {
 }
 
 function renderTodayTab() {
+  Rewards.refresh();
   const ctx = todayContext();
   const panel = $('#panel-today');
   const loggedToday = ctx.logs.filter(l => l.date === ctx.today);
@@ -140,6 +141,21 @@ function renderTodayTab() {
     wireTodayExtras(panel);
     $('#goPlanBtn').onclick = () => { state.planDay = weekdayName(ctx.today); switchTab('plan'); };
     $('#todayOptionsBtn').onclick = () => openTodayOptions(ctx, wasReshuffled);
+    return;
+  }
+
+  if (Storage.getRestDays()[ctx.today]) {
+    panel.innerHTML = `
+      ${todayTopHTML(ctx.logs)}
+      <div class="rest-day hero">
+        <h2>Resting today</h2>
+        <p>Good call. It counts the same as training for your rewards.</p>
+        ${Barbell.svg([], ctx.settings.units)}
+        <button class="btn" id="undoRestBtn">Train after all</button>
+      </div>
+      ${todayCardioHTML()}`;
+    wireTodayExtras(panel);
+    $('#undoRestBtn').onclick = () => { Storage.setRestDay(ctx.today, false); pushImmediate(); renderTodayTab(); };
     return;
   }
 
@@ -246,6 +262,11 @@ function openTodayOptions(ctx, wasReshuffled) {
     options.push(CheckIn.level()
       ? ['Go back to normal targets', 'Drops today’s lighter version', () => { CheckIn.set(0); renderTodayTab(); }]
       : ['Go lighter today', 'Tired, sore or run down? Less weight and fewer sets, just for today', () => { CheckIn.set(2); renderTodayTab(); }]);
+  }
+  if (ctx.items.length) {
+    options.push(['Rest today instead', 'Sore, sick, hurt or worn out? It counts the same for your rewards', () => {
+      Storage.setRestDay(ctx.today, true); pushImmediate(); renderTodayTab();
+    }]);
   }
   options.push(['Log something else', 'Describe a class, a run or a different session', () => openAdHocWorkoutModal(ctx.settings)]);
   if (wasReshuffled) options.push(['Undo this week’s changes', 'Puts every session back on its usual day', () => { Scheduler.resetWeek(ctx.today); renderTodayTab(); }]);

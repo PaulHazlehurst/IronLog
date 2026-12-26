@@ -192,7 +192,8 @@ create policy "only your own" on public.push_subscriptions for all to authentica
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
 -- Who is due right now: it's within an hour after their time, today's plan
--- has a workout (after any reshuffle or vacation swap), and none is logged.
+-- has a workout (after any reshuffle or vacation swap), none is logged, and
+-- they haven't chosen to rest.
 create function private.due_reminders(at_moment timestamptz default now())
 returns table (user_id uuid, today date, exercises jsonb)
 language sql stable set search_path = '' as $$
@@ -218,6 +219,9 @@ language sql stable set search_path = '' as $$
   where jsonb_typeof(s.exercises) = 'array' and s.exercises <> '[]'::jsonb
     and not exists (select 1 from public.records l
       where l.user_id = s.user_id and not l.deleted and l.key like 'logs/%' and l.data ->> 'date' = s.today::text)
+    -- They tapped "Rest today instead".
+    and not exists (select 1 from public.records r
+      where r.user_id = s.user_id and not r.deleted and r.key = 'restDays/' || s.today and r.data = 'true')
 $$;
 
 -- Called by the reminders function. Marks each one as sent before handing it
