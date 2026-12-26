@@ -382,7 +382,7 @@ function renderMeasureTab() {
         <span class="ex-item-target"><strong>${end ? `${end.y} ${lu}` : 'Add'}</strong><span>${by === null ? '' : by === 0 ? 'no change' : `${signed(by)} ${lu}`}</span></span>
       </button>`;
     }).join('') : '<p class="empty-state">Choose the muscles you want to follow.</p>'}</div>
-    <p class="helper-text">Every 2 to 4 weeks is enough. Nothing here is posted to your feed. If you use sync, it’s saved in the same GitHub Gist as your workouts, which anyone sharing that account can open.</p>`;
+    <p class="helper-text">Every 2 to 4 weeks is enough. Nothing here is posted to your feed. ${Cloud.linked() ? 'Only your login can open it.' : 'If you use GitHub sync, it’s saved in the same Gist as your workouts, which anyone sharing that account can open. A login in Settings keeps it private.'}</p>`;
   Charts.mountLine($('#weightChart'), pts, { unit: units, label: 'Bodyweight', minStep: 0.5, empty: 'Add your weight to start the line.', one: 'One more weigh-in and your line starts here.' });
   $('#weighForm').onsubmit = e => {
     e.preventDefault();
