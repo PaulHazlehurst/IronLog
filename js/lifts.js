@@ -94,7 +94,7 @@ function renderProgressTab() {
       <div><strong>${Consistency.totalSessions(logs)}</strong><span>sessions</span></div>
       <div><strong>${adherence === null ? '–' : `${adherence}%`}</strong><span>of plan, last 7 days</span></div>
     </div>
-    <div class="section-head"><h3>Trophies</h3><span>${badges.filter(b => b.unlocked).length} of ${badges.length}</span></div>
+    <details class="fold" data-fold="Trophies"${state.openFolds['Trophies'] ? ' open' : ''}><summary>Trophies, ${badges.filter(b => b.unlocked).length} of ${badges.length}</summary><div class="fold-body">
     <div class="badge-grid">
       ${badges.map(b => `
         <div class="badge-tile${b.unlocked ? ' unlocked' : ''}">
@@ -102,8 +102,9 @@ function renderProgressTab() {
           <div class="badge-label">${b.label}</div>
           ${b.hint ? `<div class="badge-hint">${b.hint}</div>` : ''}
         </div>`).join('')}
-    </div>`;
+    </div></div></details>`;
 
+  $all('.fold', panel).forEach(d => d.addEventListener('toggle', () => { state.openFolds[d.dataset.fold] = d.open; }));
   $all('#rangePick button').forEach(b => {
     b.classList.toggle('selected', Number(b.dataset.days) === days);
     b.onclick = () => { state.liftRange = Number(b.dataset.days); renderProgressTab(); };

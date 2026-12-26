@@ -328,44 +328,56 @@ function bestOneRmEver(ex, logs) {
 }
 
 /* ---------------- TAB SWITCHING ---------------- */
-// Four places in the bar; the screens inside each one share a sub-tab row.
-// Settings lives behind the profile button, so it belongs to no group.
+// Four places in the bar. Screens you go to often share a sub-tab row;
+// everything else is a page with a back arrow, opened from a plain row
+// (see rowsHTML) on the tab it belongs to.
 const NAV_GROUPS = {
   today: { label: 'Today', tabs: { today: 'Today' } },
   plan: { label: 'Plan', tabs: { plan: 'Plan' } },
-  progress: { label: 'Progress', tabs: { progress: 'Lifts', stats: 'Strength', recovery: 'Recovery' } },
-  body: { label: 'Body', tabs: { fuel: 'Fuel', measure: 'Measurements', cycle: 'Cycle' } }
+  food: { label: 'Food', tabs: { fuel: 'Food' } },
+  progress: { label: 'Progress', tabs: { progress: 'Lifts', stats: 'Strength', measure: 'Body' } }
+};
+const PAGES = {
+  recovery: { title: 'Recovery', parent: 'plan' },
+  cycle: { title: 'Cycle', parent: 'progress' },
+  routines: { title: 'Morning and mobility', parent: 'today' },
+  rewards: { title: 'Rewards', parent: 'today' },
+  settings: { title: 'Settings', parent: null }
 };
 const lastTabInGroup = {};
 
-function tabsIn(group) {
-  const tabs = Object.entries(NAV_GROUPS[group].tabs);
-  return Storage.getSettings().gender === 'female' ? tabs : tabs.filter(([t]) => t !== 'cycle');
-}
+function groupOf(tab) { return PAGES[tab] ? PAGES[tab].parent : Object.keys(NAV_GROUPS).find(g => tab in NAV_GROUPS[g].tabs) || null; }
 
-function groupOf(tab) { return Object.keys(NAV_GROUPS).find(g => tab in NAV_GROUPS[g].tabs) || null; }
+// A plain list of places to go: [id, label, detail]. A row with an empty
+// detail is fine; pass null for one that shouldn't be there.
+function rowsHTML(rows) {
+  return `<div class="nav-rows">${rows.filter(Boolean).map(([id, label, detail]) => `
+    <button id="${id}"><span>${label}</span><small>${escapeHtml(detail || '')}</small>${icon('next')}</button>`).join('')}</div>`;
+}
 
 function renderNav() {
   const active = groupOf(state.activeTab);
   // Each section wears the color of one competition plate (see SECTION COLORS in style.css).
   document.documentElement.dataset.section = active || 'settings';
-  if (active) lastTabInGroup[active] = state.activeTab;
+  if (active && !PAGES[state.activeTab]) lastTabInGroup[active] = state.activeTab;
   $('#tabNav').innerHTML = `<div class="wordmark">Iron Log</div>` + Object.entries(NAV_GROUPS).map(([key, g]) => `
     <button class="tab-btn${key === active ? ' active' : ''}" data-group="${key}" ${key === active ? 'aria-current="page"' : ''}>
       <span class="tab-disc">${icon(key)}</span><span>${g.label}</span>
     </button>`).join('');
   $all('#tabNav .tab-btn').forEach(b => b.onclick = () => {
     const g = b.dataset.group;
-    switchTab(g === active ? Object.keys(NAV_GROUPS[g].tabs)[0] : lastTabInGroup[g] || Object.keys(NAV_GROUPS[g].tabs)[0]);
+    switchTab(g === active && !PAGES[state.activeTab] ? Object.keys(NAV_GROUPS[g].tabs)[0] : lastTabInGroup[g] || Object.keys(NAV_GROUPS[g].tabs)[0]);
   });
 
-  const tabs = active ? tabsIn(active) : [];
+  const tabs = active && !PAGES[state.activeTab] ? Object.entries(NAV_GROUPS[active].tabs) : [];
   $('#subNav').innerHTML = tabs.length > 1
     ? `<div class="segmented">${tabs.map(([t, label]) => `<button class="${t === state.activeTab ? 'active' : ''}" data-tab="${t}">${label}</button>`).join('')}</div>` : '';
   $all('#subNav button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 }
 
 function switchTab(tab) {
+  // Back goes to the screen you came from.
+  if (PAGES[tab] && !PAGES[state.activeTab]) state.backTo = state.activeTab;
   state.activeTab = tab;
   $all('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `panel-${tab}`));
   window.scrollTo(0, 0);
@@ -377,7 +389,7 @@ function switchTab(tab) {
 }
 
 function renderActiveTab() {
-  if (state.activeTab === 'cycle' && Storage.getSettings().gender !== 'female') { switchTab('fuel'); return; }
+  if (state.activeTab === 'cycle' && Storage.getSettings().gender !== 'female') { switchTab('measure'); return; }
   if (state.activeTab === 'plan') renderPlanTab();
   if (state.activeTab === 'today') renderTodayTab();
   if (state.activeTab === 'recovery') renderRecoveryTab();
@@ -387,6 +399,8 @@ function renderActiveTab() {
   if (state.activeTab === 'measure') renderMeasureTab();
   if (state.activeTab === 'cycle') renderCycleTab();
   if (state.activeTab === 'settings') renderSettingsTab();
+  if (state.activeTab === 'routines') renderRoutinesPage($('#panel-routines'));
+  if (state.activeTab === 'rewards') renderRewardsPage($('#panel-rewards'));
   renderNav();
   renderPageTitle();
   askForBodyIfMissing();
@@ -396,8 +410,13 @@ function renderActiveTab() {
 function renderPageTitle() {
   const group = groupOf(state.activeTab);
   const title = $('#pageTitle'), sub = $('#pageSub');
-  title.textContent = group === 'today' ? weekdayName(isoDate()) : group ? NAV_GROUPS[group].label : 'Settings';
-  if (group !== 'today') { sub.textContent = ''; return; }
+  const page = PAGES[state.activeTab], back = $('#backBtn');
+  back.hidden = !page;
+  back.innerHTML = page ? icon('back') : '';
+  back.onclick = () => switchTab(state.backTo || 'today');
+  title.textContent = page ? page.title : group === 'today' ? weekdayName(isoDate()) : NAV_GROUPS[group].label;
+  title.classList.toggle('long', title.textContent.length > 12);
+  if (page || group !== 'today') { sub.textContent = ''; return; }
   const cycle = Storage.getCycle();
   const wk = Progression.weekNumberFor(cycle, isoDate());
   const type = Progression.weekType(cycle, wk);
@@ -489,6 +508,8 @@ function renderPlanTab() {
   const dayExercises = plan.days[state.planDay] || [];
   const daySets = dayExercises.reduce((a, e) => a + Number(e.sets || 0), 0);
   const pairs = Exercises.possibleDuplicates();
+  const percents = Recovery.allPercents(Storage.getLogs());
+  const readyMuscles = MUSCLES.filter(m => percents[m] >= 100).length;
   panel.innerHTML = `
     <section class="plan-hero hero">
       <div class="day-tabs" id="planDayTabs"></div>
@@ -503,11 +524,12 @@ function renderPlanTab() {
     ${Hurt.planCardHTML(dayExercises, Storage.getLogs())}
     ${duplicateCardHTML(pairs)}
     ${combinedExercises().length ? '<button class="link-row" id="combinedBtn"><span>Combined exercises</span></button>' : ''}
-    <div class="section-head"><h3>Plan tools</h3></div>
-    <div class="card">
-      <h3>Review my week</h3>
+    <div class="plan-tools">
+    <details class="fold" data-fold="Review"${state.openFolds['Review'] || reviewState.findings ? ' open' : ''}>
+      <summary>Check my plan</summary>
+      <div class="fold-body">
       <p class="helper-text">Checks volume, recovery gaps, missing muscles and repeated exercises.</p>
-      <div class="btn-pair"><button class="btn" id="reviewPlanBtn">Review</button></div>
+      <div class="btn-pair"><button class="btn" id="reviewPlanBtn">Review my week</button></div>
       <div id="planReviewResults"></div>
       <div class="inline-form">
         <select id="presetQuestionSelect" aria-label="Ask about your plan">
@@ -519,17 +541,24 @@ function renderPlanTab() {
         <button class="btn" id="askPresetBtn">Ask</button>
       </div>
       <div id="presetQuestionResult"></div>
-    </div>
-    <div class="card">
-      <h3>Build a plan with AI</h3>
+      </div>
+    </details>
+    <details class="fold" data-fold="Builder"${state.openFolds['Builder'] ? ' open' : ''}>
+      <summary>Build a plan with AI</summary>
+      <div class="fold-body">
       <p class="helper-text">Answer a few questions and preview a full week before it replaces anything.</p>
       <div class="btn-pair"><button class="btn" id="openBuilderBtn">Build a plan</button></div>
       <div id="planBuilderForm"></div>
+      </div>
+    </details>
     </div>
+    ${rowsHTML([['openRecovery', 'Recovery', `${readyMuscles} of ${MUSCLES.length} muscles ready`]])}
   `;
   wireDuplicateCard(pairs);
   if ($('#hurtSwapBtn')) $('#hurtSwapBtn').onclick = e => openHurtSwaps(dayExercises.find(x => x.id === e.target.dataset.slot), state.planDay);
   if ($('#combinedBtn')) $('#combinedBtn').onclick = openCombinedSheet;
+  $('#openRecovery').onclick = () => switchTab('recovery');
+  $all('.fold', panel).forEach(d => d.addEventListener('toggle', () => { state.openFolds[d.dataset.fold] = d.open; }));
   $('#openBuilderBtn').onclick = () => renderPlanBuilderForm();
   $('#reviewPlanBtn').onclick = () => runPlanReview(plan);
   $('#askPresetBtn').onclick = () => askPresetQuestion(plan);
@@ -1269,19 +1298,14 @@ function renderSettingsTab() {
       <button class="btn btn-sm" id="editBodyBtn">Edit age and height</button>
       </div>
     </details>
-    <details class="fold" data-fold="Deload and test weeks"${state.openFolds['Deload and test weeks'] ? ' open' : ''}>
-      <summary>Deload and test weeks</summary>
+    <details class="fold" data-fold="Training"${state.openFolds['Training'] ? ' open' : ''}>
+      <summary>Training</summary>
       <div class="fold-body">
       <div class="row">
         <div><label>Deload every N weeks</label><input id="setDeload" type="number" min="2" value="${cycle.deloadEvery}"></div>
         <div><label>Peak/test week every N weeks (0 = off)</label><input id="setPeak" type="number" min="0" value="${cycle.peakEvery}"></div>
       </div>
       <p class="helper-text">Deload weeks automatically lighten load and volume; peak weeks suggest a heavier, low-rep top set to re-test your working max.</p>
-      </div>
-    </details>
-    <details class="fold" data-fold="Weights, plates and sounds"${state.openFolds['Weights, plates and sounds'] ? ' open' : ''}>
-      <summary>Weights, plates and sounds</summary>
-      <div class="fold-body">
       <div class="row">
         <div><label>Bar weight (${s.units})</label><input id="setBar" type="number" value="${s.barWeight}"></div>
         <div><label>Plates you own (comma separated, ${s.units})</label><input id="setPlates" value="${s.availablePlates.join(', ')}"></div>
@@ -1327,8 +1351,8 @@ function renderSettingsTab() {
       <p class="helper-text" id="syncStatus">${s.githubLastSync ? `Last synced: ${new Date(s.githubLastSync).toLocaleString()}` : 'Not synced yet.'}</p>
       </div>
     </details>`}
-    <details class="fold" data-fold="Backup"${state.openFolds['Backup'] ? ' open' : ''}>
-      <summary>Backup</summary>
+    <details class="fold" data-fold="Backup and repair"${state.openFolds['Backup and repair'] ? ' open' : ''}>
+      <summary>Backup and repair</summary>
       <div class="fold-body">
       <div class="row">
         <button class="btn" id="exportBtn">Export this profile (.json)</button>
@@ -1337,26 +1361,14 @@ function renderSettingsTab() {
       </div>
       <p class="helper-text">Exports only your currently active profile (${Profiles.activeName() || 'none selected'}). ${Cloud.linked() ? 'Importing replaces everything in your login with the file.' : 'Importing adds it as a new profile rather than overwriting — handy for moving a profile to a fresh browser.'}</p>
       ${Storage.getPosts().length || Storage.getKeepsakes().length ? `<p class="helper-text">Everything from the old Together tab is still saved.</p><button class="btn btn-sm" id="oldPostsBtn">Old posts and photos</button>` : ''}
-      </div>
-    </details>
-    <details class="fold" data-fold="App updates"${state.openFolds['App updates'] ? ' open' : ''}>
-      <summary>App updates</summary>
-      <div class="fold-body">
+      <h3 class="fold-part">App updates</h3>
       <p class="helper-text">The app checks for updates automatically, but iPhone's home-screen apps can be slow to notice new versions. If something feels out of date, tap this — no need to delete and re-add the app.</p>
       <button class="btn btn-sm" id="forceRefreshBtn">Check for updates now</button>
-      </div>
-    </details>
-    <details class="fold" data-fold="Emergency restore"${state.openFolds['Emergency restore'] ? ' open' : ''}>
-      <summary>Emergency restore</summary>
-      <div class="fold-body">
+      <h3 class="fold-part">Emergency restore</h3>
       <p class="helper-text">If sync data was ever accidentally overwritten: go to your Gist on github.com → click the <strong>Revisions</strong> tab → find the version from before the overwrite → open the file → copy its full contents → paste below.</p>
       <textarea id="restoreTextarea" rows="4" placeholder="Paste the raw JSON from a gist revision here…"></textarea>
       <button class="btn btn-sm" id="restoreBtn" style="margin-top:8px;">Restore from pasted data</button>
-      </div>
-    </details>
-    <details class="fold" data-fold="Danger zone"${state.openFolds['Danger zone'] ? ' open' : ''}>
-      <summary>Danger zone</summary>
-      <div class="fold-body">
+      <h3 class="fold-part">Danger zone</h3>
       <button class="btn btn-danger" id="wipeBtn">Erase all profiles &amp; data on this device</button>
       </div>
     </details>
@@ -1539,7 +1551,9 @@ const ICONS = {
   today: '<path d="M6.5 6v12M17.5 6v12M3 9v6M21 9v6M6.5 12h11"/>',
   plan: '<path d="M4 6h16M4 12h16M4 18h10"/>',
   progress: '<path d="M3 17l6-6 4 4 8-8"/>',
-  body: '<circle cx="12" cy="5" r="2.5"/><path d="M5 10.5c4.5 1.6 9.5 1.6 14 0M9.5 11.5V21M14.5 11.5V21M9.5 16h5"/>',
+  food: '<path d="M7 3v7a2.5 2.5 0 0 0 5 0V3M9.5 3v18M17 21v-7M17 14c-2 0-2.5-2-2.5-5S15.5 3 17 3z"/>',
+  next: '<path d="M9 5l7 7-7 7"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
   up: '<path d="M5 17L17 5M8 5h9v9"/>',
   hold: '<path d="M4 12h15M13 6l6 6-6 6"/>',
   down: '<path d="M5 7l12 12M8 19h9v-9"/>',

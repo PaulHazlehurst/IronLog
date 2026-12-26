@@ -136,8 +136,7 @@ function renderTodayTab() {
         ${Barbell.svg([], ctx.settings.units)}
         <button class="btn" id="goPlanBtn">Open plan</button>
       </div>
-      ${todayCardioHTML()}
-      <button class="link-row" id="todayOptionsBtn"><span>Trained anyway?</span></button>`;
+      ${todayRowsHTML(['todayOptionsBtn', 'Trained anyway?'])}`;
     wireTodayExtras(panel);
     $('#goPlanBtn').onclick = () => { state.planDay = weekdayName(ctx.today); switchTab('plan'); };
     $('#todayOptionsBtn').onclick = () => openTodayOptions(ctx, wasReshuffled);
@@ -150,7 +149,7 @@ function renderTodayTab() {
   const nextIdx = Supersets.turn(ctx.items, Math.max(0, ctx.items.findIndex(i => i.done < i.rows.length)));
   const slots = ctx.items.map(i => i.ex), nextMate = Supersets.partner(ctx.items[nextIdx].ex, slots);
   const next = ctx.items[nextIdx];
-  // One weight for every set fits in the headline; otherwise it's spelled out below.
+  // One weight for every set fits in the headline; otherwise the logger spells it out.
   const oneLoad = next.rx.targets.every(t => t.weight === next.rx.weight);
   const minutes = Math.round((ctx.items.reduce((a, i) =>
     a + (i.rows.length - i.done) * (Progression.suggestedRestSeconds(i.ex.repLow, i.ex.type) + 40), 0) - Supersets.secondsSaved(ctx.items)) / 300) * 5;
@@ -163,10 +162,10 @@ function renderTodayTab() {
         <h2>${escapeHtml(next.ex.name)}</h2>
         <p>${allDone ? 'Every set is logged' : `${doneSets ? 'Up next' : 'First up'}, ${next.rows.length} set${next.rows.length === 1 ? '' : 's'}${nextMate ? `, superset with ${escapeHtml(nextMate.name)}` : ''}`}</p>
       </div>
-      <div class="big-weight">${next.rx.weight > 0 ? `${next.rx.weight}<small>${next.ex.unit}${oneLoad ? ` × ${next.rx.targets.map(t => t.reps).join(', ')}` : ''}</small>` : `${next.rx.reps}<small>${countedIn(next.ex)}${next.rx.targets.length > 1 ? `, then ${next.rx.targets.slice(1).map(t => t.reps).join(', ')}` : ''}</small>`}</div>
+      <div class="big-weight">${next.rx.weight > 0 ? `${next.rx.weight}<small>${next.ex.unit}${oneLoad ? ` × ${next.rx.targets.map(t => t.reps).join(', ')}` : next.rx.targets[0].weight === next.rx.weight ? ` × ${next.rx.targets[0].reps}, first set` : ', top set'}</small>` : `${next.rx.reps}<small>${countedIn(next.ex)}${next.rx.targets.length > 1 ? `, then ${next.rx.targets.slice(1).map(t => t.reps).join(', ')}` : ''}</small>`}</div>
       ${barbellBlockHTML(next.ex, next.rx.weight, ctx.settings)}
-      ${allDone ? '' : overloadHTML(next, ctx.weekType, !oneLoad)}
       <button class="btn btn-primary btn-big" id="startWorkoutBtn">${allDone ? 'Finish workout' : doneSets ? 'Continue workout' : 'Start workout'}</button>
+      ${!doneSets && typeof openWarmup === 'function' ? '<button class="text-btn warmup-link" id="warmupBtn">Warm up first</button>' : ''}
     </section>
     <div class="section-head"><h3>${ctx.isVacation ? 'No-equipment session' : ctx.templateDay === weekdayName(ctx.today) ? 'Today’s exercises' : `${ctx.templateDay}’s exercises`}</h3><span>${doneSets ? `${doneSets} of ${totalSets} sets` : `about ${minutes} min`}</span></div>
     <div class="ex-list">
@@ -177,11 +176,11 @@ function renderTodayTab() {
           <span class="ex-item-target"><strong>${i.rx.weight > 0 ? `${i.rx.weight} ${i.ex.unit}` : 'Bodyweight'}</strong><span>${i.done ? `${i.done} of ${i.rows.length} sets` : repsLine(i.rx.targets)}</span></span>
         </button>`).join('')}
     </div>
-    ${todayCardioHTML()}
-    <button class="link-row" id="todayOptionsBtn"><span>Change today’s plan</span></button>
+    ${todayRowsHTML(['todayOptionsBtn', 'Change today’s plan'])}
   `;
   wireTodayExtras(panel);
   CheckIn.wire(panel);
+  if ($('#warmupBtn')) $('#warmupBtn').onclick = () => openWarmup(ctx.items);
   $('#startWorkoutBtn').onclick = () => { enterWorkoutMode(ctx, nextIdx); if (allDone) openFinishSheet(); };
   $all('.ex-item', panel).forEach(b => b.onclick = () => enterWorkoutMode(ctx, Number(b.dataset.idx)));
   $('#todayOptionsBtn').onclick = () => openTodayOptions(ctx, wasReshuffled);
@@ -217,8 +216,7 @@ function renderTodayComplete(panel, ctx, loggedToday) {
         </div>`;
       }).join('')}
     </div>
-    ${todayCardioHTML()}
-    <button class="link-row" id="logAnotherBtn"><span>Log another session today</span></button>
+    ${todayRowsHTML(['logAnotherBtn', 'Log another session'])}
   `;
   wireTodayExtras(panel);
   $('#logAnotherBtn').onclick = () => { logAnotherToday = true; renderTodayTab(); };

@@ -101,7 +101,7 @@ const Recap = {
     const r = Recap.isNew() ? Recap.build(Recap.lastMonday()) : null;
     if (!r) return '';
     return `<button class="recap-row" id="recapRow">
-      <span><strong>Last week in review</strong><span>${Recap.headline(r)}${r.up.length ? `, ${countOf(r.up.length, 'lift')} up` : ''}</span></span>${icon('hold')}
+      <span><strong>Last week in review</strong><span>${Recap.headline(r)}${r.up.length ? `, ${countOf(r.up.length, 'lift')} up` : ''}</span></span>${icon('next')}
     </button>`;
   },
 
@@ -223,17 +223,25 @@ function todayTopHTML(logs) {
     ${Recap.rowHTML()}`;
 }
 
-function todayCardioHTML() {
-  const today = Storage.getCardioLog().filter(c => c.date === isoDate());
-  return `
-    <div class="section-head"><h3>Cardio</h3><button class="text-btn" id="openCardioBtn">Log cardio</button></div>
-    ${today.length ? `<div class="ex-list">${today.map(c => `<div class="ex-item"><span class="ex-item-main"><strong>${escapeHtml(c.type)}</strong></span><span class="ex-item-target"><strong>${Number(c.minutes) || 0} min</strong></span></div>`).join('')}</div>` : '<p class="cardio-empty">None logged today.</p>'}`;
+// Everything around the workout, as quiet rows. `extra` is the row that
+// belongs to the state Today is in, such as changing today's plan.
+function todayRowsHTML(...extra) {
+  const cardio = Storage.getCardioLog().filter(c => c.date === isoDate()).reduce((a, c) => a + (Number(c.minutes) || 0), 0);
+  return rowsHTML([
+    ...extra,
+    typeof renderRoutinesPage === 'function' && ['openRoutines', PAGES.routines.title, routinesRowText()],
+    ['openCardioBtn', 'Cardio', cardio ? `${cardio} min today` : ''],
+    typeof renderRewardsPage === 'function' && ['openRewards', PAGES.rewards.title, rewardsRowText()]
+  ]);
 }
 
 function wireTodayExtras(panel) {
   $('#daysTogetherBtn', panel).onclick = openDaysTogetherSheet;
   $('#streakBtn', panel).onclick = openStreakSheet;
   $('#openCardioBtn', panel).onclick = openCardioSheet;
+  const routines = $('#openRoutines', panel), rewards = $('#openRewards', panel);
+  if (routines) routines.onclick = () => switchTab('routines');
+  if (rewards) rewards.onclick = () => switchTab('rewards');
   const recap = $('#recapRow', panel);
   if (recap) recap.onclick = () => Recap.open();
 }

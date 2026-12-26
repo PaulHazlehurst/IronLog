@@ -314,19 +314,16 @@ function renderFuelTab() {
     </section>
     ${check ? `<div class="notice"><p>${check.text}</p>${check.change ? `<button class="btn btn-sm" id="adjustBtn">${check.change > 0 ? 'Add' : 'Take off'} 150 kcal</button>` : ''}</div>`
             : '<p class="helper-text">Weigh in a few times over the next two weeks and this will correct itself to you.</p>'}
-    <div class="section-head"><h3>Days on target</h3></div>
-    <div class="week-strip">${Array.from({ length: 7 }, (_, i) => daysAgo(6 - i)).map(d => `
-      <div class="week-day ${body.onTarget[d] ? 'trained' : 'rest'}${d === isoDate() ? ' is-today' : ''}" title="${shortDate(d)}: ${body.onTarget[d] ? 'on target' : 'not ticked'}"><span>${new Date(d + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'narrow' })}</span><i></i></div>`).join('')}</div>
-    <section class="story">${goalStoryHTML(t)}</section>
     ${Steps.sectionHTML()}
-    <div class="section-head"><h3>Ask Gemini</h3></div>
+    <details class="fold food-fold" data-fold="Story"${state.openFolds['Story'] ? ' open' : ''}><summary>Why this amount works</summary><div class="fold-body"><section class="story">${goalStoryHTML(t)}</section></div></details>
+    <details class="fold" data-fold="FoodAI"${state.openFolds['FoodAI'] ? ' open' : ''}><summary>Ask Gemini</summary><div class="fold-body">
     <div class="ask-row">
       <input id="mealLikes" maxlength="80" placeholder="Foods you like or avoid (optional)" aria-label="Foods you like or avoid">
       <button class="btn btn-sm" id="mealBtn">Plan a day of meals</button>
       <button class="btn btn-sm" id="fuelResearchBtn">Check the latest research</button>
     </div>
     <p class="helper-text">Gemini only gets the calorie and protein numbers, what you type here, and your goal. Not your name, weight or measurements.</p>
-    <div id="fuelGemini"></div>
+    <div id="fuelGemini"></div></div></details>
     <details class="fold fuel-how"><summary>How this is worked out</summary><div class="fold-body">
       <p>Your body burns about ${Math.round(t.resting).toLocaleString()} kcal at rest, from your age, height, weight and sex. Multiplied by ${t.activity.toFixed(2)} for ${t.steps ? `${t.steps.toLocaleString()} steps a day` : 'an assumed 5,000 steps a day'} and ${t.sessions.toFixed(1)} sessions a week${t.adjust ? `, then ${signed(t.adjust)} kcal from your weigh-ins` : ''}, that’s about ${t.maintenance.toLocaleString()} to stay the same.</p>
       <p>The resting part is within 10% for about 8 in 10 people, and activity is a rougher guess, which is why your weigh-ins matter more than the formula.</p>
@@ -347,6 +344,7 @@ function renderFuelTab() {
     if (!ateToday) toast(n === 7 ? 'Seven days straight. That’s what progress is made of.' : `${n} of the last 7 days on target.`);
     renderFuelTab();
   };
+  $all('.fold[data-fold]', panel).forEach(d => d.addEventListener('toggle', () => { state.openFolds[d.dataset.fold] = d.open; }));
   $all('[data-go]', panel).forEach(b => b.onclick = () => switchTab(b.dataset.go));
   Steps.wire(panel);
   $('#mealBtn').onclick = e => runGemini(e.target, $('#fuelGemini'), () => AI.mealIdeas(t.kcal, t.protein, $('#mealLikes').value.trim()));
@@ -382,7 +380,9 @@ function renderMeasureTab() {
         <span class="ex-item-target"><strong>${end ? `${end.y} ${lu}` : 'Add'}</strong><span>${by === null ? '' : by === 0 ? 'no change' : `${signed(by)} ${lu}`}</span></span>
       </button>`;
     }).join('') : '<p class="empty-state">Choose the muscles you want to follow.</p>'}</div>
-    <p class="helper-text">Every 2 to 4 weeks is enough. Nothing here is posted to your feed. ${Cloud.linked() ? 'Only your login can open it.' : 'If you use GitHub sync, it’s saved in the same Gist as your workouts, which anyone sharing that account can open. A login in Settings keeps it private.'}</p>`;
+    <p class="helper-text">Every 2 to 4 weeks is enough. ${Cloud.linked() ? 'Only your login can open it.' : 'If you use GitHub sync, it’s saved in the same Gist as your workouts, which anyone sharing that account can open. A login in Settings keeps it private.'}</p>
+    ${Storage.getSettings().gender === 'female' ? rowsHTML([['openCycle', 'Cycle', Cycle.isOn() ? 'On' : 'Set it up']]) : ''}`;
+  if ($('#openCycle')) $('#openCycle').onclick = () => switchTab('cycle');
   Charts.mountLine($('#weightChart'), pts, { unit: units, label: 'Bodyweight', minStep: 0.5, empty: 'Add your weight to start the line.', one: 'One more weigh-in and your line starts here.' });
   $('#weighForm').onsubmit = e => {
     e.preventDefault();

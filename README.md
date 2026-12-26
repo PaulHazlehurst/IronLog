@@ -1,5 +1,24 @@
 # Iron Log — personal workout hub
 
+## Simpler navigation
+
+Four tabs: **Today, Plan, Food, Progress**. Everything used less often is
+a page with a back arrow, opened from a plain row on the tab it belongs to.
+
+- **Today** — your workout first. Last time's numbers and the rule for
+  adding weight are on the logging screen. Changing today's plan, cardio
+  and the rest are rows underneath.
+- **Plan** — the plan check and AI builder fold away. Recovery opens here.
+- **Food** — was Body, Fuel. The explanations and Gemini fold away.
+- **Progress** — Lifts, Strength and Body (weight and measurements). Cycle
+  opens from Body and from the check-in on Today.
+- **Settings** — fewer sections. App updates, restore and
+  erasing are in Backup and repair.
+
+To add a page: put it in `PAGES` in `js/app.js`, add its `#panel-…` in
+`index.html`, draw it in `renderActiveTab`, and open it with
+`switchTab('…')` from a `rowsHTML` row.
+
 ## Private logins, safer sync and phone reminders (Supabase)
 
 Settings, Your login. Each person signs in, and only they can open their
@@ -116,7 +135,7 @@ there's nothing extra to sync.
 ## A color for every section
 
 Each tab takes the color of a competition plate: Today is white (black in
-light mode), Plan green, Progress blue, Body yellow. One filled panel per
+light mode), Plan green, Progress blue, Food yellow. One filled panel per
 screen carries it, along with the nav and the main button. Lists and
 everything else stay neutral.
 
