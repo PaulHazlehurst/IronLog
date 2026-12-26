@@ -164,6 +164,7 @@ Equipment available: ${equipment.join(', ')}.
 Train ${days} day(s) per week — pick which ${days} of these 7 days to use: ${dayList}. Leave the other days as empty arrays.
 ${focusLine}
 Use only these muscle names exactly: ${muscleList}.
+Where one of these standard exercise names fits, use it exactly: ${CATALOG.map(c => c.name).join(', ')}.
 Weight unit: ${units}. Use conservative, sensible starting weights a lifter of unknown current strength could safely handle for each exercise's rep range (it's fine to guess moderate/light).
 
 Respond with ONLY valid JSON, no markdown fences, no commentary, matching exactly this shape:

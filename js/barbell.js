@@ -18,11 +18,14 @@ const PLATE_LOOKS = {
 };
 
 const Barbell = {
-  // Dumbbell, machine and bodyweight work has no bar to load. Exercises
-  // don't record "barbell" explicitly, so the name decides, then equipment.
+  // Dumbbell, machine and bodyweight work has no bar to load. Exercises from
+  // before "Barbell" was an equipment choice are recognized by name.
   isBarbellLift(ex) {
     const name = (ex.name || '').toLowerCase();
-    if (['Machine', 'Cable', 'Bodyweight', 'Band'].includes(ex.equipment)) return false;
+    if (['Machine', 'Cable', 'Bodyweight', 'Band', 'Dumbbell', 'Kettlebell'].includes(ex.equipment)) return false;
+    // These use their own bar, which doesn't weigh what the straight one does.
+    if (/\bez\b|trap bar|hex bar|t-bar|landmine|skull|preacher/.test(name)) return false;
+    if (ex.equipment === 'Barbell') return true;
     if (/dumbbell|\bdb\b|kettlebell|machine|cable|leg press|goblet|split squat|lunge|pull-?ups?|pull ?down|chin-?ups?|\bdips?\b|push-?ups?|band/.test(name)) return false;
     return /barbell|bench press|squat|deadlift|overhead press|military|\bohp\b|bent.?over row|power clean|hip thrust|\brdl\b/.test(name);
   },

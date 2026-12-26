@@ -56,9 +56,9 @@ function plannedRows(ex, rx) {
   const style = ex.defaultSetStyle;
   const hasAdvanced = style && style !== 'standard';
   const standardCount = hasAdvanced ? Math.max(0, rx.sets - 1) : rx.sets;
-  const rows = Array.from({ length: standardCount }, () => ({
+  const rows = rx.targets.slice(0, standardCount).map(t => ({
     done: false, weightVal: '', repsVal: '', rpeVal: '',
-    weightPh: String(rx.weight), repsPh: String(rx.reps), rpePh: '8'
+    weightPh: String(t.weight), repsPh: String(t.reps), rpePh: '8'
   }));
   if (hasAdvanced) rows.push({ done: false, advancedType: style, stages: [{ weight: '', reps: '' }, { weight: '', reps: '' }] });
   return rows;
@@ -90,15 +90,14 @@ function todayContext() {
   const cycle = Storage.getCycle();
   const weekType = Progression.weekType(cycle, Progression.weekNumberFor(cycle, today));
   const logs = Storage.getLogs();
-  const plan = Storage.getPlan();
   const items = (exercises || []).map(ex => {
-    const history = logsForExercise(ex, logs, plan);
+    const history = logsForExercise(ex, logs);
     const rx = CheckIn.adjust(ex, history, weekType);
     const rows = draftRowsFor(ex, rx);
     return { ex, history, rx, rows, done: rows.filter(r => r.done).length };
   });
   const lightened = CheckIn.level() ? 'easy' : weekType === 'deload' ? 'deload' : weekType === 'peak' ? 'test' : null;
-  return { today, templateDay, isVacation, weekType, offPlan: lightened, logs, plan, items, settings: Storage.getSettings() };
+  return { today, templateDay, isVacation, weekType, offPlan: lightened, logs, items, settings: Storage.getSettings() };
 }
 
 function setVolume(s) {
@@ -144,6 +143,8 @@ function renderTodayTab() {
   const allDone = doneSets === totalSets;
   const nextIdx = Math.max(0, ctx.items.findIndex(i => i.done < i.rows.length));
   const next = ctx.items[nextIdx];
+  // One weight for every set fits in the headline; otherwise it's spelled out below.
+  const oneLoad = next.rx.targets.every(t => t.weight === next.rx.weight);
   const minutes = Math.round(ctx.items.reduce((a, i) =>
     a + (i.rows.length - i.done) * (Progression.suggestedRestSeconds(i.ex.repLow, i.ex.type) + 40), 0) / 300) * 5;
 
@@ -153,10 +154,11 @@ function renderTodayTab() {
     <section class="up-next">
       <div class="up-next-head">
         <h2>${escapeHtml(next.ex.name)}</h2>
-        <p>${allDone ? 'Every set is logged' : `${doneSets ? 'Up next' : 'First up'}, ${next.rows.length} sets of ${next.rx.reps}`}</p>
+        <p>${allDone ? 'Every set is logged' : `${doneSets ? 'Up next' : 'First up'}, ${next.rows.length} set${next.rows.length === 1 ? '' : 's'}`}</p>
       </div>
-      <div class="big-weight">${next.rx.weight > 0 ? `${next.rx.weight}<small>${next.ex.unit}</small>` : `${next.rx.reps}<small>reps, bodyweight</small>`}</div>
+      <div class="big-weight">${next.rx.weight > 0 ? `${next.rx.weight}<small>${next.ex.unit}${oneLoad ? ` × ${next.rx.targets.map(t => t.reps).join(', ')}` : ''}</small>` : `${next.rx.reps}<small>${next.rx.targets.slice(1).map(t => `, ${t.reps}`).join('')} ${countedIn(next.ex)}</small>`}</div>
       ${barbellBlockHTML(next.ex, next.rx.weight, ctx.settings)}
+      ${allDone ? '' : overloadHTML(next, ctx.weekType, !oneLoad)}
       <button class="btn btn-primary btn-big" id="startWorkoutBtn">${allDone ? 'Finish workout' : doneSets ? 'Continue workout' : 'Start workout'}</button>
     </section>
     <div class="section-head"><h3>${ctx.isVacation ? 'No-equipment session' : ctx.templateDay === weekdayName(ctx.today) ? 'Today’s exercises' : `${ctx.templateDay}’s exercises`}</h3><span>${doneSets ? `${doneSets} of ${totalSets} sets` : `about ${minutes} min`}</span></div>
@@ -164,7 +166,7 @@ function renderTodayTab() {
       ${ctx.items.map((i, idx) => `
         <button class="ex-item${i.done === i.rows.length ? ' complete' : ''}" data-idx="${idx}">
           <span class="ex-item-main"><strong>${escapeHtml(i.ex.name)}</strong><span>${escapeHtml(i.ex.muscle)}</span></span>
-          <span class="ex-item-target"><strong>${i.rx.weight > 0 ? `${i.rx.weight} ${i.ex.unit}` : 'Bodyweight'}</strong><span>${i.done ? `${i.done} of ${i.rows.length} sets` : `${i.rows.length} × ${i.rx.reps}`}</span></span>
+          <span class="ex-item-target"><strong>${i.rx.weight > 0 ? `${i.rx.weight} ${i.ex.unit}` : 'Bodyweight'}</strong><span>${i.done ? `${i.done} of ${i.rows.length} sets` : repsLine(i.rx.targets)}</span></span>
         </button>`).join('')}
     </div>
     <button class="link-row" id="todayOptionsBtn"><span>Change today’s plan</span></button>
@@ -181,7 +183,7 @@ function renderTodayComplete(panel, ctx, loggedToday) {
   const sets = entries.flatMap(e => e.sets || []);
   const volume = Math.round(sets.reduce((a, s) => a + setVolume(s), 0));
   const earlier = ctx.logs.filter(l => l.date < ctx.today).flatMap(l => l.exercises || []);
-  const identity = e => e.exerciseDefId || normalizedExerciseName(e.name);
+  const identity = Exercises.index().idOf;
   const isBest = e => {
     const prior = Math.max(0, ...earlier.filter(p => identity(p) === identity(e)).map(p => Progression.topSetOf(p).oneRm));
     return prior > 0 && Progression.topSetOf(e).oneRm > prior;
@@ -270,7 +272,7 @@ function findIncompleteExercise(exercises, getSetsForExercise) {
   for (const ex of exercises) {
     const sets = getSetsForExercise(ex.id) || [];
     if (sets.length === 0) return ex.name;
-    const bodyweight = ex.equipment === 'Bodyweight' || Number(ex.currentWeight) === 0;
+    const bodyweight = Progression.isBodyweight(ex);
     const invalid = sets.some(s => {
       if (s.advanced) return !s.stages || s.stages.length < 2 || s.stages.some(st => !st.weight || !st.reps);
       return (!s.weight && !bodyweight) || !s.reps;
@@ -281,15 +283,17 @@ function findIncompleteExercise(exercises, getSetsForExercise) {
 }
 
 function finalizeSession(templateDay, exercises, logs, getSetsForExercise, chirp, offPlan = null) {
-  const plan = Storage.getPlan();
   const entry = { date: isoDate(), day: templateDay, offPlan, exercises: [] };
   let prCount = 0;
   exercises.forEach(ex => {
     const sets = getSetsForExercise(ex.id) || [];
-    const priorBest = bestOneRmEver(ex, logs, plan).oneRm;
+    const priorBest = bestOneRmEver(ex, logs).oneRm;
     const newTop = Progression.topSetOf({ sets });
     if (newTop.oneRm > priorBest && priorBest > 0) prCount++;
-    entry.exercises.push({ exerciseId: ex.id, exerciseDefId: ex.exerciseDefId || null, name: ex.name, muscle: ex.muscle, sets });
+    entry.exercises.push({
+      exerciseId: ex.id, exerciseDefId: ex.exerciseDefId || null, name: ex.name, muscle: ex.muscle, sets,
+      target: { sets: Number(ex.sets), repLow: Number(ex.repLow), repHigh: Number(ex.repHigh) }
+    });
   });
   Storage.addLog(entry);
   const { name: activeName } = Profiles.getActive();
@@ -354,6 +358,33 @@ function barbellBlockHTML(ex, weight, settings, previous) {
     <p class="bar-caption">${load.perSide.length ? `${Barbell.describe(load.perSide)} each side` : 'Empty bar'}${short}</p>`;
 }
 
+// Planks and other holds are logged as seconds in the reps field.
+function countedIn(ex) { return /\bseconds\b/i.test(ex.name) ? 'seconds' : 'reps'; }
+
+// "10, 10, 9" or, when every set is the same, "3 × 10".
+function repsLine(targets) {
+  return targets.every(t => t.reps === targets[0].reps) ? `${targets.length} × ${targets[0].reps}` : targets.map(t => t.reps).join(', ');
+}
+
+// "yesterday", "Monday" within the last week, otherwise the date.
+function relativeDay(date) {
+  const days = daysBetween(date, isoDate());
+  return days === 0 ? 'earlier today' : days === 1 ? 'yesterday' : days < 7 ? weekdayName(date) : shortDate(date);
+}
+
+// The one instruction for an exercise: what you did, what to do now, and
+// what that earns you.
+function overloadHTML({ ex, rx, history }, weekType, showToday = true) {
+  const last = history[history.length - 1];
+  const label = rx.label || (last && weekType === 'deload' ? 'Deload week' : last && weekType === 'peak' && rx.weight > 0 ? 'Test week' : '');
+  const lastNote = last?.offPlan ? `, ${{ deload: 'deload', test: 'test week', easy: 'easy day' }[last.offPlan] || last.offPlan}` : '';
+  return `<div class="overload">
+    ${last ? `<div><span>Last time, ${relativeDay(last.date)}${lastNote}</span><strong>${escapeHtml(summarizeSets(last.sets, ex.unit, countedIn(ex)))}</strong></div>` : ''}
+    ${showToday ? `<div class="now"><span>Today</span><strong>${escapeHtml(summarizeSets(rx.targets, ex.unit, countedIn(ex)))}</strong></div>` : ''}
+    <p>${label ? `<b>${label}.</b> ` : ''}${escapeHtml(rx.note)}</p>
+  </div>`;
+}
+
 function currentItem() { return workoutMode.ctx.items[workoutMode.idx]; }
 
 function refreshItem(item) {
@@ -366,9 +397,8 @@ function renderLogger() {
   if (!overlay) return;
   const { items, settings, weekType } = workoutMode.ctx;
   const { ex, rx, history } = currentItem();
-  const last = history[history.length - 1];
   const plateau = Progression.detectPlateau(history);
-  const ramp = ex.type === 'compound' ? Progression.warmupRamp(rx.weight, ex.unit, Progression.incrementFor(ex)) : [];
+  const ramp = ex.type === 'compound' ? Progression.warmupRamp(ex, rx.weight) : [];
 
   overlay.innerHTML = `
     <header class="logger-top">
@@ -378,13 +408,12 @@ function renderLogger() {
     </header>
     <div class="logger-body">
       <h2>${escapeHtml(ex.name)}</h2>
-      <p class="logger-last">${last ? `Last time ${escapeHtml(summarizeSets(last.sets, ex.unit))}` : 'First time logging this one'}</p>
+      ${overloadHTML({ ex, rx, history }, weekType)}
       <div id="wmBar"></div>
       <div class="sets-log" id="wmSetsLog"></div>
       <button class="text-btn" id="wmAddSetBtn">Add a set</button>
       <div class="logger-notes">
         ${ramp.length ? `<p><strong>Warm up</strong> ${ramp.map(r => `${r.weight} × ${r.reps}`).join(', ')}</p>` : ''}
-        <p><strong>${rx.label ? rx.label : weekType === 'deload' ? 'Deload week' : weekType === 'peak' ? 'Test week' : 'Why this target'}</strong> ${rx.note}</p>
         ${plateau ? `<p class="warn"><strong>Plateau</strong> ${plateau} <button class="text-btn" id="wmSwapBtn">Suggest a swap</button></p>` : ''}
         <div id="wmCue"></div>
       </div>
@@ -396,7 +425,8 @@ function renderLogger() {
   `;
 
   const wrap = $('#wmSetsLog');
-  wrap.dataset.step = ex.type === 'isolation' ? (ex.unit === 'kg' ? 1.25 : 2.5) : (ex.unit === 'kg' ? 2.5 : 5);
+  wrap.dataset.step = Loads.step(ex);
+  wrap.dataset.counted = countedIn(ex) === 'seconds' ? 'Seconds' : 'Reps';
   draftRowsFor(ex, rx).forEach(r => addDraftRow(wrap, r, ex.unit));
   activateRow(wrap, wrap.querySelector('.set-row:not(.done)'));
 
@@ -407,7 +437,9 @@ function renderLogger() {
   };
   workoutMode.changed = changed;
   wrap.addEventListener('input', changed);
-  changed();
+  // Nothing is saved until something changes, so an exercise you only
+  // looked at still follows today's target.
+  updateLoggerChrome();
 
   $('#wmExitBtn').onclick = exitWorkoutMode;
   $all('#wmSteps button').forEach(b => b.onclick = () => goToExercise(Number(b.dataset.idx)));
@@ -429,10 +461,10 @@ function renderLogger() {
   renderRest();
 }
 
-// "185 × 8, 8, 7" when the weight never changed, otherwise every set in full.
-function summarizeSets(sets, unit) {
+// "185 lb × 8, 8, 7" when the weight never changed, otherwise every set in full.
+function summarizeSets(sets, unit, counted = 'reps') {
   const plain = (sets || []).every(s => !s.advanced && s.weight === sets[0].weight);
-  if (plain && sets?.length) return `${sets[0].weight} ${unit} × ${sets.map(s => s.reps).join(', ')}`;
+  if (plain && sets?.length) return `${sets[0].weight > 0 ? `${sets[0].weight} ${unit} × ` : ''}${sets.map(s => s.reps).join(', ')}${sets[0].weight > 0 ? '' : ` ${counted}`}`;
   return (sets || []).map(s => formatSetForDisplay(s, unit)).join(', ');
 }
 
@@ -497,12 +529,14 @@ function onLoggerMainButton() {
     return;
   }
   if (!set.advanced) {
+    const planned = row.querySelector('.set-weight').placeholder;
     // Pin the numbers so a logged set can't drift if the suggestion changes.
     row.querySelector('.set-weight').value = set.weight;
     row.querySelector('.set-reps').value = set.reps;
     row.querySelector('.set-rpe').value = set.rpe;
-    // Carry the weight you actually used into the sets still to come.
-    $all('.set-row:not(.done):not(.set-row-advanced) .set-weight', wrap).forEach(i => { if (i.value === '') i.placeholder = set.weight; });
+    // Carry the weight you actually used into the sets still to come, where
+    // they were meant to be the same weight.
+    $all('.set-row:not(.done):not(.set-row-advanced) .set-weight', wrap).forEach(i => { if (i.value === '' && i.placeholder === planned) i.placeholder = set.weight; });
   }
   row.classList.add('done');
   syncRowSummary(row, ex.unit);
@@ -519,7 +553,7 @@ function openLoggerOptions() {
   const wrap = $('#wmSetsLog');
   const last = history[history.length - 1];
   const options = [];
-  if (last) options.push(['Use last time’s numbers', escapeHtml(summarizeSets(last.sets, ex.unit)), () => {
+  if (last) options.push(['Use last time’s numbers', escapeHtml(summarizeSets(last.sets, ex.unit, countedIn(ex))), () => {
     if (wrap.querySelector('.set-row.done') && !confirm('This replaces the sets you’ve already logged for this exercise. Continue?')) return;
     wrap.innerHTML = '';
     last.sets.forEach(s => addDraftRow(wrap, s.advanced
@@ -688,7 +722,7 @@ function addDraftRow(wrap, r, unit) {
         ? `<div class="adv-stages"></div><button type="button" class="text-btn adv-add-stage-btn">Add a stage</button>`
         : `<div class="set-main">
              ${stepperHTML('weight', `Weight, ${unit}`, r.weightVal, r.weightPh, 'decimal')}
-             ${stepperHTML('reps', 'Reps', r.repsVal, r.repsPh, 'numeric')}
+             ${stepperHTML('reps', wrap.dataset.counted || 'Reps', r.repsVal, r.repsPh, 'numeric')}
            </div>
            ${stepperHTML('rpe', 'Effort, out of 10', r.rpeVal, r.rpePh, 'decimal')}`}
       <button type="button" class="text-btn set-remove">Remove set</button>

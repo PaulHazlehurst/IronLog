@@ -19,8 +19,8 @@ const LIFT_STATUS = {
 const Lifts = {
   // One lift over a period. Deload, test and easy days are left out, or a
   // planned light week would read as getting weaker.
-  summarize(ex, logs, plan, days) {
-    const all = Progression.fullSessions(logsForExercise(ex, logs, plan)).filter(e => e.sets?.length);
+  summarize(ex, logs, days) {
+    const all = Progression.fullSessions(logsForExercise(ex, logs)).filter(e => e.sets?.length);
     const weighted = all.some(e => Progression.topSetOf(e).oneRm > 0);
     const points = all.map(e => {
       const top = Progression.topSetOf(e);
@@ -57,7 +57,7 @@ function renderProgressTab() {
   const logs = Storage.getLogs(), plan = Storage.getPlan(), settings = Storage.getSettings();
   const panel = $('#panel-progress');
   const days = state.liftRange;
-  const lifts = allPlanExercises().map(ex => Lifts.summarize(ex, logs, plan, days));
+  const lifts = allPlanExercises().map(ex => Lifts.summarize(ex, logs, days));
   const rated = lifts.filter(l => l.status !== 'new');
   const count = s => lifts.filter(l => l.status === s).length;
   const avg = rated.length ? rated.reduce((a, l) => a + l.pct, 0) / rated.length : 0;
@@ -112,9 +112,9 @@ function renderProgressTab() {
 
 function openLiftSheet(l) {
   const { ex, unit } = l;
-  const s = Storage.getSettings(), cycle = Storage.getCycle();
-  const history = logsForExercise(ex, Storage.getLogs(), Storage.getPlan());
-  const rx = Progression.nextPrescription(ex, history, Progression.weekType(cycle, Progression.weekNumberFor(cycle, isoDate())));
+  const s = Storage.getSettings();
+  const history = logsForExercise(ex, Storage.getLogs());
+  const rx = targetFor(ex, Storage.getLogs());
   const heaviest = Math.max(0, ...history.map(e => Progression.topSetOf(e).weight));
   const tier = ex.standardLift && heaviest ? Standards.tierFor(ex.standardLift, s.gender, s.bodyweight, heaviest) : null;
   openSheetModal(escapeHtml(ex.name), el => {
@@ -128,10 +128,10 @@ function openLiftSheet(l) {
       </div>` : ''}
       <div class="sheet-chart"></div>
       <dl class="facts">
-        <div><dt>Next target</dt><dd>${rx.weight > 0 ? `${rx.weight} ${ex.unit}, ` : ''}${rx.sets} × ${rx.reps}</dd></div>
+        <div><dt>Next target</dt><dd>${escapeHtml(summarizeSets(rx.targets, ex.unit, countedIn(ex)))}</dd></div>
         ${tier ? `<div><dt>Strength level</dt><dd>${tier.tier}${tier.nextTier ? `, ${tier.toNext} ${s.units} to ${tier.nextTier}` : ''}</dd></div>` : ''}
       </dl>
-      ${history.length ? `<h3 class="sheet-sub">Recent sessions</h3><dl class="facts">${history.slice(-5).reverse().map(e => `<div><dt>${shortDate(e.date)}${e.offPlan ? `, ${e.offPlan}` : ''}</dt><dd>${escapeHtml(summarizeSets(e.sets, ex.unit))}</dd></div>`).join('')}</dl>` : ''}`;
+      ${history.length ? `<h3 class="sheet-sub">Recent sessions</h3><dl class="facts">${history.slice(-5).reverse().map(e => `<div><dt>${shortDate(e.date)}${e.offPlan ? `, ${e.offPlan}` : ''}</dt><dd>${escapeHtml(summarizeSets(e.sets, ex.unit, countedIn(ex)))}</dd></div>`).join('')}</dl>` : ''}`;
     Charts.mountLine($('.sheet-chart', el), l.inRange.length > 1 ? l.inRange : l.points, { unit, label: `${ex.name}, ${l.weighted ? 'estimated max' : 'most reps'}` });
   });
 }

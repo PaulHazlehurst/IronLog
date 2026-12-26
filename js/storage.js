@@ -99,6 +99,7 @@ function defaultProfileSettings() {
   return {
     units: 'lb', bodyweight: 180, gender: 'male', heightCm: null, age: null, ageSetOn: null,
     barWeight: 45, availablePlates: [45, 35, 25, 10, 5, 2.5],
+    dumbbellStep: null, machineStep: null, exerciseJumps: {}, // null: the usual jump for the unit; jumps are { [exercise id]: n }
     restTimerSound: true, manualLifts: {}, mode: 'dark', style: 'iron', tagColor: null, fontStyle: 'modern',
     ambientEffect: 'none', stylesTried: ['iron'], avatarEmoji: null, soundEffects: false
   };
@@ -149,11 +150,11 @@ const BODYWEIGHT_SUBSTITUTES = {
   Calves: { name: 'Standing calf raises', repLow: 15, repHigh: 25 },
   Abs: { name: 'Plank (hold, seconds) / bicycle crunches', repLow: 12, repHigh: 20 }
 };
-const EQUIPMENT_TYPES = ['Machine', 'Free Weight', 'Bodyweight', 'Cable', 'Band', 'Other'];
+const EQUIPMENT_TYPES = ['Barbell', 'Dumbbell', 'Machine', 'Cable', 'Bodyweight', 'Kettlebell', 'Band', 'Other'];
 function defaultShared() { return { posts: [], specialDate: null, deletedProfiles: [], keepsakes: [] }; }
 function defaultDevice() { return { githubToken: '', githubGistId: '', githubLastSync: null, activeProfile: '', lastSeenPostsAtByProfile: {}, lastNotifiedAtByProfile: {}, aiProvider: 'gemini', aiApiKey: '', aiEnabled: false }; }
 
-const PROFILE_SETTING_KEYS = ['units', 'bodyweight', 'gender', 'heightCm', 'age', 'ageSetOn', 'barWeight', 'availablePlates', 'restTimerSound', 'manualLifts', 'mode', 'style', 'tagColor', 'fontStyle', 'ambientEffect', 'stylesTried', 'avatarEmoji', 'theme', 'soundEffects'];
+const PROFILE_SETTING_KEYS = ['units', 'bodyweight', 'gender', 'heightCm', 'age', 'ageSetOn', 'barWeight', 'availablePlates', 'dumbbellStep', 'machineStep', 'exerciseJumps', 'restTimerSound', 'manualLifts', 'mode', 'style', 'tagColor', 'fontStyle', 'ambientEffect', 'stylesTried', 'avatarEmoji', 'theme', 'soundEffects'];
 const SHARED_SETTING_KEYS = ['specialDate'];
 const DEVICE_SETTING_KEYS = ['githubToken', 'githubGistId', 'githubLastSync', 'aiProvider', 'aiApiKey', 'aiEnabled'];
 
@@ -315,6 +316,17 @@ const Profiles = {
   }
 };
 
+// Holds on to something worked out from saved data until that data changes.
+// Every read parses the whole history, so a list of exercises asking for the
+// same settings each time gets slow. Treat what it returns as read-only.
+const unchanged = { raw: null, values: {} };
+function untilSaved(key, make) {
+  const raw = [DB.PROFILES, DB.SHARED, DB.DEVICE].map(k => localStorage.getItem(k) || '');
+  if (!unchanged.raw || raw.some((r, i) => r !== unchanged.raw[i])) { unchanged.raw = raw; unchanged.values = {}; }
+  if (!(key in unchanged.values)) unchanged.values[key] = make();
+  return unchanged.values[key];
+}
+
 const Storage = {
   hasAnyProfile() { migrateLegacyIfNeeded(); migrateThemeSettings(); return Profiles.list().length > 0; },
 
@@ -329,6 +341,10 @@ const Storage = {
     });
     notifyChanged();
   },
+
+  // For changes to how slots are linked and named, not to the training
+  // itself, so the deload countdown carries on.
+  savePlanLinks(plan) { Profiles.updateActive(p => { p.plan = plan; }); notifyChanged(); },
 
   getLogs() { return Profiles.getActive().data.logs || []; },
   saveLogs(logs) { Profiles.updateActive(p => p.logs = logs); notifyChanged(); },
@@ -498,21 +514,18 @@ const Storage = {
   },
 
   /* ---------------- EXERCISE LIBRARY ---------------- */
-  // Every exercise slot in the plan links back to one of these definitions
-  // via exerciseDefId. This is what makes progression/PRs reliably connect
-  // across days — no more depending on exact name-spelling matches.
+  // Every exercise slot in the plan links to an entry via exerciseDefId.
+  // The library holds only what this profile added itself; the standard
+  // list lives in js/exercises.js, which also decides what counts as the
+  // same exercise.
   getExerciseLibrary() { return Profiles.getActive().data.exerciseLibrary || []; },
-  getLibraryExercise(defId) { return Storage.getExerciseLibrary().find(e => e.id === defId) || null; },
-  findLibraryExerciseByName(name) {
-    const target = (name || '').trim().toLowerCase();
-    return Storage.getExerciseLibrary().find(e => e.name.trim().toLowerCase() === target) || null;
-  },
   addLibraryExercise({ name, muscle, equipment, type, lowerBody }) {
     const def = {
       id: uid(),
       name: String(name || '').trim().slice(0, 60),
       muscle,
-      equipment: EQUIPMENT_TYPES.includes(equipment) ? equipment : 'Other',
+      // 'Free Weight' is what older versions stored for barbells and dumbbells.
+      equipment: [...EQUIPMENT_TYPES, 'Free Weight'].includes(equipment) ? equipment : 'Other',
       type: type === 'isolation' ? 'isolation' : 'compound',
       lowerBody: !!lowerBody,
       createdAt: new Date().toISOString()
@@ -523,19 +536,16 @@ const Storage = {
     notifyChanged();
     return def;
   },
-  // Finds an existing definition by name, or creates one — used by the AI
-  // plan builder and AI suggestions so anything AI-created is also
-  // database-backed rather than a one-off orphaned entry.
-  findOrCreateLibraryExercise({ name, muscle, equipment, type, lowerBody }) {
-    const existing = Storage.findLibraryExerciseByName(name);
-    if (existing) return existing;
-    return Storage.addLibraryExercise({ name, muscle, equipment: equipment || 'Other', type, lowerBody });
-  },
-  removeLibraryExercise(defId) {
+  updateLibraryExercise(defId, patch) {
     Profiles.updateActive(p => {
-      p.exerciseLibrary = (p.exerciseLibrary || []).filter(e => e.id !== defId);
+      p.exerciseLibrary = (p.exerciseLibrary || []).map(d => (d.id === defId ? { ...d, ...patch } : d));
     });
     notifyChanged();
+  },
+  // Finds the entry for a name, standard or custom, or creates one. Used by
+  // the AI plan builder and AI suggestions.
+  findOrCreateLibraryExercise(ex) {
+    return Exercises.find(ex.name, ex.equipment) || Storage.addLibraryExercise(ex);
   },
 
   /* ---------------- BODY ---------------- */

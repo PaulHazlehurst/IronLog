@@ -1,5 +1,32 @@
 # Iron Log — personal workout hub
 
+## One exercise list, one history, and an exact target for every set
+
+**Fixed: Monday's numbers not showing up on Tuesday** — history was only
+matched when both days pointed at the same library entry. It broke when
+the exercise had been typed twice, logged before the library existed, or
+came from a plan copied between profiles. `js/exercises.js` now answers
+"is this the same exercise?" for the whole app. Past logs are never
+rewritten: the match is worked out when they're read. The Plan screen
+also showed the original starting weight forever; it now shows the next
+target.
+
+**Adding exercises** — search one list of standard exercises with muscle,
+equipment and rep range filled in. Your own are still possible, after a
+"did you mean" check. If two of yours look the same, Plan asks once
+whether to combine them, and combining can be undone.
+
+**What to lift today** — each set has its own target, next to last time's
+numbers and what it takes to earn more weight. Rules, in
+`js/progression.js`: bring the lagging sets up first, reach the top of
+the range on every set, then add weight. If the next weight is a big jump
+(15 to 20 lb), a few extra reps come first. Bodyweight moves add reps.
+A day that uses a very different rep range keeps its own numbers.
+
+**Weights you own** — barbell targets use your bar and plates. Dumbbell
+and machine jumps are in Settings, and one exercise can have its own jump
+under Plan, Edit, More options.
+
 ## Body, cycle, and a Progress screen that answers "am I getting stronger?"
 
 **Removed** — coins, the shop, blackjack and every reward. Old balances
