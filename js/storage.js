@@ -129,6 +129,7 @@ function defaultProfile() {
     settings: defaultProfileSettings(),
     body: defaultBody(),
     goals: [], // [{ id, exerciseDefId, name, equipment, unit, weight, reps, createdOn }] — weight 0 means a reps-only goal
+    routines: { saved: [], done: [] }, // see js/routines.js; saved: [{ id, kind, title, topic, by, note, steps }], done: [{ id, date, title, minutes }]
     rewards: null, // this person's rewards card, see Storage.emptyRewards
     restDays: {}, // { 'YYYY-MM-DD': true } — planned workouts rested on purpose. No reason is saved.
     exerciseLibrary: [], // [{id, name, muscle, equipment, type, lowerBody, createdAt}]
@@ -388,6 +389,15 @@ const Storage = {
 
   getGoals() { return Profiles.getActive().data.goals || []; },
   saveGoals(goals) { Profiles.updateActive(p => { p.goals = goals; }); notifyChanged(); },
+
+  getRoutines() { return { saved: [], done: [], ...(Profiles.getActive().data.routines || {}) }; },
+  updateRoutines(mutator) {
+    Profiles.updateActive(p => {
+      p.routines = { saved: [], done: [], ...(p.routines || {}) };
+      mutator(p.routines);
+    });
+    notifyChanged();
+  },
 
   /* ---------------- REWARDS ---------------- */
   // One card per person. Only its owner writes it; everyone else reads it.

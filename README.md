@@ -1,5 +1,30 @@
 # Iron Log — personal workout hub
 
+## Morning, mobility and yoga routines, and a warmup
+
+**Routines** — say what you want help with (looser hips, posture, a
+stronger jaw) and how long you have, from 3 to 60 minutes. Gemini picks
+the moves and you can save the result. Twelve ready-made routines work
+without a key, at any length. A player times each move and pauses itself
+when the phone locks.
+
+- **Gemini chooses, the app checks** — moves it knows always use this app's
+  own instructions, and the length is worked out in code, not by Gemini.
+- **What to expect** — for flexibility, posture, back stiffness and jaw
+  strength the app shows its own note with the study behind it. Jaw work
+  can make a bite stronger, but nothing good shows it changes a face.
+- **Private** — only the typed request, the length and the style are sent.
+  Cycle data and pain marks never are. The typed request isn't saved.
+
+**Warm up first** — one minute of easy cardio and up to four moves for the
+muscles you train that day, then the lighter sets the logger already
+suggests for your first big lift. Reviews of warmups before lifting
+disagree on the general part, so it's short and skippable, with no long
+stretches, which can cost strength when held for over a minute.
+
+The code is in `js/routines.js`. Saved routines and finished dates are in
+`routines` in the profile.
+
 ## Rewards
 
 Real-life prizes on the Rewards page, opened from Today. Either person adds one (small 15,
