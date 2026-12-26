@@ -30,6 +30,7 @@ const PROFILE_SHAPE = {
   weekOverrides: 'map', vacationOverrides: 'map', settings: 'map',
   body: 'map', 'body/weighIns': 'list', 'body/measures': 'map', 'body/measures/*': 'list', 'body/steps': 'map', 'body/onTarget': 'map', 'body/food': 'map', 'body/food/*': 'list',
   rewards: 'map', 'rewards/prizes': 'list', 'rewards/weeks': 'map', 'rewards/claims': 'list', restDays: 'map',
+  routines: 'map', 'routines/saved': 'list', 'routines/done': 'list',
   wellness: 'map', 'wellness/waterLog': 'map', 'wellness/library': 'list', 'wellness/studyLog': 'list', 'wellness/cardioLog': 'list'
 };
 const SHARED_SHAPE = { '': 'map', posts: 'list', keepsakes: 'list' };
@@ -94,6 +95,7 @@ const Records = {
         else {
           at.push(value);
           if (at.every(x => x?.date)) at.sort((a, b) => a.date.localeCompare(b.date) || String(a.createdAt || a.id || '').localeCompare(String(b.createdAt || b.id || '')));
+          else if (path === 'routines/saved') at.sort((a, b) => String(b.savedOn).localeCompare(String(a.savedOn))); // newest first
         }
         return;
       }
