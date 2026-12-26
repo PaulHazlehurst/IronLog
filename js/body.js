@@ -312,6 +312,7 @@ function renderFuelTab() {
       ${t.underweight ? '<p class="warn-text">You’re already light for your height, so this holds your weight instead of cutting it.</p>' : ''}
       <button class="btn btn-big${ateToday ? '' : ' btn-primary'} fuel-tick" id="ateBtn" aria-pressed="${ateToday}">${ateToday ? 'Ate on target today' : 'I ate on target today'}</button>
     </section>
+    ${Food.sectionHTML(t)}
     ${check ? `<div class="notice"><p>${check.text}</p>${check.change ? `<button class="btn btn-sm" id="adjustBtn">${check.change > 0 ? 'Add' : 'Take off'} 150 kcal</button>` : ''}</div>`
             : '<p class="helper-text">Weigh in a few times over the next two weeks and this will correct itself to you.</p>'}
     <div class="section-head"><h3>Days on target</h3></div>
@@ -349,6 +350,7 @@ function renderFuelTab() {
   };
   $all('[data-go]', panel).forEach(b => b.onclick = () => switchTab(b.dataset.go));
   Steps.wire(panel);
+  Food.wire(panel, renderFuelTab);
   $('#mealBtn').onclick = e => runGemini(e.target, $('#fuelGemini'), () => AI.mealIdeas(t.kcal, t.protein, $('#mealLikes').value.trim()));
   $('#fuelResearchBtn').onclick = e => runGemini(e.target, $('#fuelGemini'), () => AI.askResearch({
     build: 'What does the latest research say about how large a calorie surplus resistance-trained adults should eat to gain muscle with little fat, and how much protein?',
@@ -382,7 +384,7 @@ function renderMeasureTab() {
         <span class="ex-item-target"><strong>${end ? `${end.y} ${lu}` : 'Add'}</strong><span>${by === null ? '' : by === 0 ? 'no change' : `${signed(by)} ${lu}`}</span></span>
       </button>`;
     }).join('') : '<p class="empty-state">Choose the muscles you want to follow.</p>'}</div>
-    <p class="helper-text">Every 2 to 4 weeks is enough. Nothing here is posted to your feed. ${Cloud.linked() ? 'Only your login can open it.' : 'If you use GitHub sync, it’s saved in the same Gist as your workouts, which anyone sharing that account can open. A login in Settings keeps it private.'}</p>`;
+    <p class="helper-text">Every 2 to 4 weeks is enough. Nothing here is posted to your feed. ${Cloud.linked() ? 'Only your login can open this and the foods you log.' : 'If you use GitHub sync, this and the foods you log are saved in the same Gist as your workouts, which anyone sharing that account can open. A login in Settings keeps it private.'}</p>`;
   Charts.mountLine($('#weightChart'), pts, { unit: units, label: 'Bodyweight', minStep: 0.5, empty: 'Add your weight to start the line.', one: 'One more weigh-in and your line starts here.' });
   $('#weighForm').onsubmit = e => {
     e.preventDefault();

@@ -476,7 +476,8 @@ function applyAmbientEffect() {
 function escapeHtml(str) {
   const div = document.createElement('div');
   div.textContent = str;
-  return div.innerHTML;
+  // Quotes too, because this is also used inside attributes.
+  return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 // ["Chest", "Back", "Triceps"] to "Chest, back and triceps"
@@ -583,6 +584,7 @@ function renderPlanTab() {
         ['Edit sets, reps and weight', '', () => edit(ex)],
         ['Replace with another exercise', '', () => replace(ex)]
       ];
+      if (Guides.for(ex)) options.unshift(['How to do it', 'Pictures and steps', () => Guides.open(ex)]);
       if (hurt) options.push(['Swap it because it hurts', 'Other exercises for the same muscle', () => openHurtSwaps(ex, day)]);
       // Pairing isn't a new plan, so the deload countdown carries on.
       options.push(...supersetOptions(ex, dayExercises, list => { plan.days[day] = list; Storage.savePlanLinks(plan); renderPlanTab(); }));

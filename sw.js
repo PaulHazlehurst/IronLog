@@ -8,7 +8,10 @@
    time you want to force every device to drop old cached files.
    ============================================================ */
 
-const CACHE_VERSION = 'iron-log-v23';
+const CACHE_VERSION = 'iron-log-v24';
+// Drawings, the food list and the barcode reader never change under the same name, so
+// they're kept for good once downloaded and aren't tied to CACHE_VERSION.
+const KEPT = 'iron-log-kept';
 const APP_SHELL = [
   './',
   './index.html',
@@ -31,6 +34,7 @@ const APP_SHELL = [
   './js/ai.js',
   './js/barbell.js',
   './js/body.js',
+  './js/food.js',
   './js/steps.js',
   './js/cycle.js',
   './js/lifts.js',
@@ -40,6 +44,7 @@ const APP_SHELL = [
   './js/hurt.js',
   './js/week.js',
   './js/rewards.js',
+  './js/guides.js',
   './js/app.js',
   './js/picker.js',
   './js/logger.js',
@@ -65,7 +70,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((names) =>
-      Promise.all(names.filter((n) => n !== CACHE_VERSION).map((n) => caches.delete(n)))
+      Promise.all(names.filter((n) => n !== CACHE_VERSION && n !== KEPT).map((n) => caches.delete(n)))
     ).then(() => self.clients.claim())
   );
 });
@@ -96,10 +101,20 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   // Anything sent to Supabase carries this header. It's private, and live.
   if (event.request.headers.has('apikey')) return;
-  // Never cache/intercept calls to Google Gemini or the GitHub API —
+  // Never cache/intercept calls to Google Gemini, Open Food Facts or the GitHub API —
   // those must always hit the network live.
   if (event.request.url.includes('generativelanguage.googleapis.com') ||
+      event.request.url.includes('openfoodfacts.org') ||
       event.request.url.includes('api.github.com')) return;
+
+  if (new URL(event.request.url).pathname.match(/\/(guides|vendor|data)\/[^/]+$/)) {
+    event.respondWith(caches.open(KEPT).then((cache) => cache.match(event.request).then((kept) => kept ||
+      fetch(event.request).then((res) => {
+        if (res.ok) cache.put(event.request, res.clone());
+        return res;
+      }))));
+    return;
+  }
 
   event.respondWith(
     fetch(event.request, { cache: 'no-store' })

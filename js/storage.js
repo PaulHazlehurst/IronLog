@@ -115,6 +115,7 @@ function defaultBody() {
     steps: {},                           // { 'YYYY-MM-DD': { n, src: 'phone' | 'manual' } }
     stepGoal: 7000,
     onTarget: {},                        // { 'YYYY-MM-DD': true } days eaten on target
+    food: {},                            // { 'YYYY-MM-DD': [entry] } last 60 days, see js/food.js
     kcalAdjust: 0, kcalAdjustedOn: null  // correction applied from the weigh-in trend
   };
 }
