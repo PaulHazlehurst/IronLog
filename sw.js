@@ -8,7 +8,7 @@
    time you want to force every device to drop old cached files.
    ============================================================ */
 
-const CACHE_VERSION = 'iron-log-v26';
+const CACHE_VERSION = 'iron-log-v27';
 // Drawings, the food list and the barcode reader never change under the same name, so
 // they're kept for good once downloaded and aren't tied to CACHE_VERSION.
 const KEPT = 'iron-log-kept';
