@@ -1,5 +1,22 @@
 # Iron Log — personal workout hub
 
+## Supersets, and a "This hurt" button
+
+**Supersets** — tap an exercise in Plan, or the menu while logging, and
+choose *Make it a superset*. The logger then flips to the other exercise
+after each set and starts the rest timer once you've done one of each
+(the longer rest of the two). The pair moves together in Plan, and
+pairing doesn't reset the deload countdown. A pair is two plan slots
+sharing a `superset` id; see `js/superset.js`.
+
+**This hurt** — under the sets in the logger. Sets still to come drop back
+to last time's numbers, and nothing is added next time either, until you
+do the exercise once without tapping it. If it hurt in 2 sessions within 6
+weeks, the logger and Plan offer other exercises for the same muscle.
+Both numbers are rules of thumb, set at the top of `js/hurt.js`. Kept in
+`ih_private` on the device only, like cycle data: never synced, exported,
+posted or sent to Gemini.
+
 ## A color for every section
 
 Each of the five tabs takes the color of a competition plate: Today is

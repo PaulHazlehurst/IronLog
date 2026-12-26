@@ -95,7 +95,8 @@ function openExercisePicker(title, onPick, day) {
 
 // Sets, reps and weight for one exercise on one day. `slot` is the plan
 // entry being edited or replaced; leave it out to add a new one.
-function openExerciseSettings(def, day, { slot = null, replace = false } = {}) {
+// onSaved gets the saved slot's id.
+function openExerciseSettings(def, day, { slot = null, replace = false, onSaved = null } = {}) {
   const settings = Storage.getSettings(), plan = Storage.getPlan(), ix = Exercises.index();
   const isEdit = slot && !replace;
   const id = isEdit ? ix.idOf(slot) : def.id;
@@ -154,13 +155,15 @@ function openExerciseSettings(def, day, { slot = null, replace = false } = {}) {
       const list = fresh.days[day] || (fresh.days[day] = []);
       const at = slot ? list.findIndex(e => e.id === slot.id) : -1;
       // A replaced exercise gets a new slot id, so nothing typed for the old one carries over.
-      if (at >= 0) list[at] = { ...(isEdit ? list[at] : {}), ...data, id: isEdit ? slot.id : uid() };
-      else list.push({ ...data, id: uid() });
+      // It does take over the old one's superset.
+      const saved = { ...(at < 0 ? {} : isEdit ? list[at] : { superset: list[at].superset }), ...data, id: isEdit ? slot.id : uid() };
+      if (at >= 0) list[at] = saved; else list.push(saved);
       Storage.savePlan(fresh);
       pushImmediate();
       close();
       renderPlanTab();
       toast(isEdit ? 'Saved.' : replace ? 'Replaced.' : `Added to ${day}.`);
+      if (onSaved) onSaved(saved.id);
     };
   });
 }

@@ -311,7 +311,7 @@ function logsForExercise(ex, logs) {
 // Today's target for a plan slot, before how you feel is taken into account.
 function targetFor(ex, logs) {
   const cycle = untilSaved('cycle', Storage.getCycle);
-  return Progression.nextPrescription(ex, logsForExercise(ex, logs), Progression.weekType(cycle, Progression.weekNumberFor(cycle, isoDate())));
+  return Hurt.prescribe(ex, logsForExercise(ex, logs), Progression.weekType(cycle, Progression.weekNumberFor(cycle, isoDate())));
 }
 
 // The heaviest weight lifted on anything that counts toward a strength level.
@@ -1358,6 +1358,7 @@ function renderPlanTab() {
       <button class="btn btn-primary" id="addExerciseBtn">Add exercise</button>
       <button class="btn" id="copyDayBtn">Copy a day</button>
     </div>
+    ${Hurt.planCardHTML(dayExercises, Storage.getLogs())}
     ${duplicateCardHTML(pairs)}
     ${combinedExercises().length ? '<button class="link-row" id="combinedBtn"><span>Combined exercises</span></button>' : ''}
     <div class="section-head"><h3>Plan tools</h3></div>
@@ -1385,6 +1386,7 @@ function renderPlanTab() {
     </div>
   `;
   wireDuplicateCard(pairs);
+  if ($('#hurtSwapBtn')) $('#hurtSwapBtn').onclick = e => openHurtSwaps(dayExercises.find(x => x.id === e.target.dataset.slot), state.planDay);
   if ($('#combinedBtn')) $('#combinedBtn').onclick = openCombinedSheet;
   $('#openBuilderBtn').onclick = () => renderPlanBuilderForm();
   $('#reviewPlanBtn').onclick = () => runPlanReview(plan);
@@ -1424,23 +1426,28 @@ function renderPlanTab() {
   dayExercises.forEach((ex, idx) => {
     const row = document.createElement('button');
     const also = DAYS.filter(d => d !== day && (plan.days[d] || []).some(e => ix.idOf(e) === ix.idOf(ex))).map(d => d.slice(0, 3));
-    const next = targetFor(ex, logs);
-    row.className = 'ex-item';
+    const next = targetFor(ex, logs), mate = Supersets.partner(ex, dayExercises), hurt = Hurt.active(ex, logsForExercise(ex, logs));
+    row.className = 'ex-item' + Supersets.rowClass(ex, dayExercises);
     row.innerHTML = `
       ${Kit.svg(ex, next.weight, settings)}
-      <span class="ex-item-main"><strong>${escapeHtml(ex.name)}</strong><span>${escapeHtml(ex.muscle)}${also.length ? `, also ${also.join(' and ')}` : ''}</span></span>
+      <span class="ex-item-main"><strong>${escapeHtml(ex.name)}</strong><span>${escapeHtml(ex.muscle)}${also.length ? `, also ${also.join(' and ')}` : ''}${mate ? ', superset' : ''}${hurt ? `. <b class="hurt-tag">Hurt ${relativeDay(hurt.date)}</b>` : ''}</span></span>
       <span class="ex-item-target"><strong>${ex.sets} × ${ex.repLow}–${ex.repHigh}</strong><span>${next.weight > 0 ? `next ${next.weight} ${ex.unit}` : 'Bodyweight'}</span></span>`;
     row.onclick = () => {
-      const swap = (to) => { const arr = plan.days[state.planDay]; [arr[idx], arr[to]] = [arr[to], arr[idx]]; save(); };
+      const reorder = list => { plan.days[day] = list; save(); };
+      const up = Supersets.move(dayExercises, ex.id, -1), down = Supersets.move(dayExercises, ex.id, 1);
       const options = [
         ['Edit sets, reps and weight', '', () => edit(ex)],
         ['Replace with another exercise', '', () => replace(ex)]
       ];
-      if (idx > 0) options.push(['Move up', '', () => swap(idx - 1)]);
-      if (idx < dayExercises.length - 1) options.push(['Move down', '', () => swap(idx + 1)]);
+      if (hurt) options.push(['Swap it because it hurts', 'Other exercises for the same muscle', () => openHurtSwaps(ex, day)]);
+      // Pairing isn't a new plan, so the deload countdown carries on.
+      options.push(...supersetOptions(ex, dayExercises, list => { plan.days[day] = list; Storage.savePlanLinks(plan); renderPlanTab(); }));
+      if (mate) options.push([`Start with ${escapeHtml((idx < dayExercises.indexOf(mate) ? mate : ex).name)}`, 'Changes which one of the pair goes first', () => reorder(Supersets.flipOrder(dayExercises, ex.id))]);
+      if (up) options.push([mate ? 'Move the pair up' : 'Move up', '', () => reorder(up)]);
+      if (down) options.push([mate ? 'Move the pair down' : 'Move down', '', () => reorder(down)]);
       options.push([`Remove from ${state.planDay}`, '', () => {
         if (!confirm(`Remove ${ex.name} from ${state.planDay}?`)) return;
-        plan.days[state.planDay] = plan.days[state.planDay].filter(e => e.id !== ex.id);
+        plan.days[state.planDay] = Supersets.unpair(plan.days[state.planDay], ex.id).filter(e => e.id !== ex.id);
         save();
       }, 'danger']);
       openActionSheet(escapeHtml(ex.name), options);
