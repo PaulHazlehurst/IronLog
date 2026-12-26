@@ -71,7 +71,7 @@ const CheckIn = {
   adjust(ex, history, weekType) {
     const level = CheckIn.level();
     // Nobody should be testing a max on a day they feel run down.
-    const rx = Progression.nextPrescription(ex, history, level && weekType === 'peak' ? 'train' : weekType);
+    const rx = Hurt.prescribe(ex, history, level && weekType === 'peak' ? 'train' : weekType);
     if (level) {
       if (weekType === 'deload') return Progression.prescribe(rx.targets.slice(0, Math.max(1, rx.sets - (level === 2 ? 1 : 0))), { note: rx.note });
       return Progression.ease(ex, rx, level);

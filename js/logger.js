@@ -83,6 +83,14 @@ function draftRowToSet(r) {
 }
 
 /* ---------------- TODAY ---------------- */
+// One exercise with its history, today's target and what's been typed so far.
+function todayItem(ex, logs, weekType) {
+  const history = logsForExercise(ex, logs);
+  const rx = CheckIn.adjust(ex, history, weekType);
+  const rows = draftRowsFor(ex, rx);
+  return { ex, history, rx, rows, done: rows.filter(r => r.done).length };
+}
+
 function todayContext() {
   loadTodayCache();
   const today = isoDate();
@@ -90,12 +98,7 @@ function todayContext() {
   const cycle = Storage.getCycle();
   const weekType = Progression.weekType(cycle, Progression.weekNumberFor(cycle, today));
   const logs = Storage.getLogs();
-  const items = (exercises || []).map(ex => {
-    const history = logsForExercise(ex, logs);
-    const rx = CheckIn.adjust(ex, history, weekType);
-    const rows = draftRowsFor(ex, rx);
-    return { ex, history, rx, rows, done: rows.filter(r => r.done).length };
-  });
+  const items = (exercises || []).map(ex => todayItem(ex, logs, weekType));
   const lightened = CheckIn.level() ? 'easy' : weekType === 'deload' ? 'deload' : weekType === 'peak' ? 'test' : null;
   return { today, templateDay, isVacation, weekType, offPlan: lightened, logs, items, settings: Storage.getSettings() };
 }
@@ -144,12 +147,13 @@ function renderTodayTab() {
   const totalSets = ctx.items.reduce((a, i) => a + i.rows.length, 0);
   const doneSets = ctx.items.reduce((a, i) => a + i.done, 0);
   const allDone = doneSets === totalSets;
-  const nextIdx = Math.max(0, ctx.items.findIndex(i => i.done < i.rows.length));
+  const nextIdx = Supersets.turn(ctx.items, Math.max(0, ctx.items.findIndex(i => i.done < i.rows.length)));
+  const slots = ctx.items.map(i => i.ex), nextMate = Supersets.partner(ctx.items[nextIdx].ex, slots);
   const next = ctx.items[nextIdx];
   // One weight for every set fits in the headline; otherwise it's spelled out below.
   const oneLoad = next.rx.targets.every(t => t.weight === next.rx.weight);
-  const minutes = Math.round(ctx.items.reduce((a, i) =>
-    a + (i.rows.length - i.done) * (Progression.suggestedRestSeconds(i.ex.repLow, i.ex.type) + 40), 0) / 300) * 5;
+  const minutes = Math.round((ctx.items.reduce((a, i) =>
+    a + (i.rows.length - i.done) * (Progression.suggestedRestSeconds(i.ex.repLow, i.ex.type) + 40), 0) - Supersets.secondsSaved(ctx.items)) / 300) * 5;
 
   panel.innerHTML = `
     ${todayTopHTML(ctx.logs)}
@@ -157,7 +161,7 @@ function renderTodayTab() {
     <section class="up-next hero">
       <div class="up-next-head">
         <h2>${escapeHtml(next.ex.name)}</h2>
-        <p>${allDone ? 'Every set is logged' : `${doneSets ? 'Up next' : 'First up'}, ${next.rows.length} set${next.rows.length === 1 ? '' : 's'}`}</p>
+        <p>${allDone ? 'Every set is logged' : `${doneSets ? 'Up next' : 'First up'}, ${next.rows.length} set${next.rows.length === 1 ? '' : 's'}${nextMate ? `, superset with ${escapeHtml(nextMate.name)}` : ''}`}</p>
       </div>
       <div class="big-weight">${next.rx.weight > 0 ? `${next.rx.weight}<small>${next.ex.unit}${oneLoad ? ` × ${next.rx.targets.map(t => t.reps).join(', ')}` : ''}</small>` : `${next.rx.reps}<small>${countedIn(next.ex)}${next.rx.targets.length > 1 ? `, then ${next.rx.targets.slice(1).map(t => t.reps).join(', ')}` : ''}</small>`}</div>
       ${barbellBlockHTML(next.ex, next.rx.weight, ctx.settings)}
@@ -167,9 +171,9 @@ function renderTodayTab() {
     <div class="section-head"><h3>${ctx.isVacation ? 'No-equipment session' : ctx.templateDay === weekdayName(ctx.today) ? 'Today’s exercises' : `${ctx.templateDay}’s exercises`}</h3><span>${doneSets ? `${doneSets} of ${totalSets} sets` : `about ${minutes} min`}</span></div>
     <div class="ex-list">
       ${ctx.items.map((i, idx) => `
-        <button class="ex-item${i.done === i.rows.length ? ' complete' : ''}" data-idx="${idx}">
+        <button class="ex-item${i.done === i.rows.length ? ' complete' : ''}${Supersets.rowClass(i.ex, slots)}" data-idx="${idx}">
           ${Kit.svg(i.ex, i.rx.weight, ctx.settings)}
-          <span class="ex-item-main"><strong>${escapeHtml(i.ex.name)}</strong><span>${escapeHtml(i.ex.muscle)}</span></span>
+          <span class="ex-item-main"><strong>${escapeHtml(i.ex.name)}</strong><span>${escapeHtml(i.ex.muscle)}${Supersets.partner(i.ex, slots) ? ', superset' : ''}</span></span>
           <span class="ex-item-target"><strong>${i.rx.weight > 0 ? `${i.rx.weight} ${i.ex.unit}` : 'Bodyweight'}</strong><span>${i.done ? `${i.done} of ${i.rows.length} sets` : repsLine(i.rx.targets)}</span></span>
         </button>`).join('')}
     </div>
@@ -316,7 +320,7 @@ function releaseWakeLock() {
 }
 
 function enterWorkoutMode(ctx, idx) {
-  workoutMode = { idx, ctx, rest: null, lastLoad: {}, showBar: {} };
+  workoutMode = { idx, ctx, rest: null, lastLoad: {}, showBar: {}, beforeHurt: {} };
   const overlay = document.createElement('div');
   overlay.id = 'workoutModeOverlay';
   overlay.className = 'logger';
@@ -384,7 +388,8 @@ function renderLogger() {
   if (!overlay) return;
   const { items, settings, weekType } = workoutMode.ctx;
   const { ex, rx, history } = currentItem();
-  const plateau = Progression.detectPlateau(history);
+  const plateau = !Hurt.active(ex, history) && Progression.detectPlateau(history);
+  const started = currentItem().done > 0;
   const ramp = ex.type === 'compound' ? Progression.warmupRamp(ex, rx.weight) : [];
 
   overlay.innerHTML = `
@@ -393,12 +398,17 @@ function renderLogger() {
       <div class="logger-steps" id="wmSteps">${items.map((it, i) => `<button data-idx="${i}" aria-label="${escapeHtml(it.ex.name)}"><i></i></button>`).join('')}</div>
       <button class="icon-btn" id="wmMoreBtn" aria-label="More options">${icon('more')}</button>
     </header>
+    ${Supersets.stripHTML(items, workoutMode.idx)}
     <div class="logger-body">
       <h2>${escapeHtml(ex.name)}</h2>
       ${overloadHTML({ ex, rx, history }, weekType)}
       <div id="wmBar"></div>
       <div class="sets-log" id="wmSetsLog"></div>
-      <button class="text-btn" id="wmAddSetBtn">Add a set</button>
+      <div class="logger-actions">
+        <button class="text-btn" id="wmAddSetBtn">Add a set</button>
+        <button class="text-btn" id="wmHurtBtn">${Hurt.today(ex) ? 'Undo “This hurt”' : 'This hurt'}</button>
+      </div>
+      ${Hurt.noticeHTML(ex, history, !workoutMode.ctx.isVacation, started)}
       <div class="logger-notes">
         ${ramp.length ? `<p><strong>Warm up</strong> ${ramp.map(r => `${r.weight} × ${r.reps}`).join(', ')}</p>` : ''}
         ${plateau ? `<p class="warn"><strong>Plateau</strong> ${plateau} <button class="text-btn" id="wmSwapBtn">Suggest a swap</button></p>` : ''}
@@ -442,6 +452,10 @@ function renderLogger() {
     changed();
   };
   $('#wmMoreBtn').onclick = openLoggerOptions;
+  $all('[data-pair]', overlay).forEach(b => b.onclick = () => goToExercise(Number(b.dataset.pair)));
+  $('#wmHurtBtn').onclick = toggleHurt;
+  const hurtSwap = $('#wmHurtSwap');
+  if (hurtSwap) hurtSwap.onclick = () => openHurtSwaps(ex, workoutMode.ctx.templateDay, refreshLoggerPlan);
   const swapBtn = $('#wmSwapBtn');
   if (swapBtn) swapBtn.onclick = () => showCoachNote(() => AI.suggestExercise(ex.muscle, '', ex.name));
   $('#wmMainBtn').onclick = onLoggerMainButton;
@@ -460,6 +474,46 @@ function goToExercise(idx) {
   renderLogger();
 }
 
+// Picks up a change to today's plan made from inside the logger. Anything
+// already logged stays, even if its exercise is no longer in the plan.
+function refreshLoggerPlan(showId) {
+  const { ctx } = workoutMode;
+  const slots = Storage.getPlan().days[ctx.templateDay] || [];
+  const known = new Map(ctx.items.map(i => [i.ex.id, i]));
+  const items = slots.map(ex => (known.has(ex.id) ? Object.assign(known.get(ex.id), { ex }) : todayItem(ex, ctx.logs, ctx.weekType)));
+  ctx.items = [...items, ...ctx.items.filter(i => i.done && !items.includes(i))];
+  goToExercise(Math.max(0, ctx.items.findIndex(i => i.ex.id === showId)));
+}
+
+// Marks the exercise as hurting, or takes it back. Sets still to come drop
+// to last time's numbers, except where you've typed your own.
+function toggleHurt() {
+  const item = currentItem(), { ex } = item, saved = workoutMode.beforeHurt;
+  const undo = Hurt.today(ex);
+  if (undo) Hurt.unmark(ex); else Hurt.mark(ex);
+  item.rx = CheckIn.adjust(ex, item.history, workoutMode.ctx.weekType);
+
+  const rows = todaySetsCache[ex.id];
+  if (rows?.length) {
+    const open = r => !r.done && !r.advancedType;
+    if (undo) {
+      (saved[ex.id] || []).forEach((old, i) => { if (rows[i] && open(rows[i]) && open(old)) Object.assign(rows[i], { weightPh: old.weightPh, repsPh: old.repsPh }); });
+    } else {
+      saved[ex.id] = rows.map(r => ({ ...r }));
+      rows.forEach((r, i) => {
+        const t = item.rx.targets[Math.min(i, item.rx.targets.length - 1)];
+        if (!open(r) || r.weightVal !== '' || t.weight > Number(r.weightPh)) return;
+        if (t.weight < Number(r.weightPh) || t.reps < Number(r.repsPh)) Object.assign(r, { weightPh: String(t.weight), repsPh: String(t.reps) });
+      });
+    }
+    Storage.saveTodayDraft(todaySetsCacheProfile, todaySetsCacheDate, todaySetsCache);
+  }
+  if (undo) delete saved[ex.id];
+  refreshItem(item);
+  renderLogger();
+  $('.hurt-note')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
 function updateLoggerChrome() {
   const { items, settings } = workoutMode.ctx;
   const { ex } = currentItem();
@@ -468,6 +522,8 @@ function updateLoggerChrome() {
     b.classList.toggle('current', i === workoutMode.idx);
     b.firstElementChild.style.setProperty('--fill', `${items[i].rows.length ? (items[i].done / items[i].rows.length) * 100 : 0}%`);
   });
+
+  $all('[data-pair]').forEach(b => { const it = items[b.dataset.pair]; b.lastElementChild.textContent = `${it.done} of ${it.rows.length}`; });
 
   const row = wrap.querySelector('.set-row.active') || wrap.querySelector('.set-row:not(.set-row-advanced)');
   const weightInput = row?.querySelector('.set-weight, .adv-stage-weight');
@@ -490,9 +546,12 @@ function updateLoggerChrome() {
   }
 }
 
-// The next exercise with sets left, looking forward first and then wrapping.
+// The next exercise with sets left: the other half of a superset, then
+// looking forward, then wrapping.
 function nextUnfinishedIdx() {
   const { items } = workoutMode.ctx;
+  const mate = Supersets.partnerIdx(items, workoutMode.idx);
+  if (mate !== -1 && items[mate].done < items[mate].rows.length) return mate;
   for (let step = 1; step < items.length; step++) {
     const i = (workoutMode.idx + step) % items.length;
     if (items[i].done < items[i].rows.length) return i;
@@ -531,8 +590,15 @@ function onLoggerMainButton() {
   activateRow(wrap, wrap.querySelector('.set-row:not(.done)'));
   workoutMode.changed();
   const sessionOver = !wrap.querySelector('.set-row:not(.done)') && nextUnfinishedIdx() === -1;
-  if (sessionOver) stopRest();
-  else if (!wasDone) startRest(Progression.suggestedRestSeconds(ex.repLow, ex.type));
+  if (sessionOver) { stopRest(); return; }
+  if (wasDone) return;
+  const { items } = workoutMode.ctx, mateIdx = Supersets.partnerIdx(items, workoutMode.idx);
+  if (mateIdx === -1) { startRest(Supersets.restSeconds(ex)); return; }
+  const then = Supersets.afterSet(currentItem(), items[mateIdx]);
+  if (then.rest) startRest(Supersets.restSeconds(ex, items[mateIdx].ex)); else stopRest();
+  if (then.flip) { goToExercise(mateIdx); $('.logger-body').classList.add('flip-in'); }
+  // The rest bar takes some of the screen, so bring the set back into view.
+  $('#wmSetsLog .set-row.active')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 function openLoggerOptions() {
@@ -558,6 +624,14 @@ function openLoggerOptions() {
         workoutMode.changed();
       }]));
   }]);
+  const { ctx } = workoutMode;
+  if (!ctx.isVacation) options.push(...supersetOptions(ex, ctx.items.map(i => i.ex), list => {
+    const plan = Storage.getPlan(), slots = plan.days[ctx.templateDay] || [];
+    const inOrder = list.flatMap(e => { const slot = slots.find(o => o.id === e.id); return slot ? [{ ...slot, superset: e.superset }] : []; });
+    plan.days[ctx.templateDay] = [...inOrder, ...slots.filter(o => !list.some(e => e.id === o.id))];
+    Storage.savePlanLinks(plan);
+    refreshLoggerPlan(ex.id);
+  }));
   options.push(['Get a form cue', 'One thing to focus on', () => showCoachNote(() => AI.mindMuscleCue(ex.name, ex.muscle))]);
   options.push(['Start a rest timer', formatClock(Progression.suggestedRestSeconds(ex.repLow, ex.type)), () => startRest(Progression.suggestedRestSeconds(ex.repLow, ex.type))]);
   if (!Barbell.isBarbellLift(ex)) {

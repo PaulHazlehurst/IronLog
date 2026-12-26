@@ -32,6 +32,8 @@ const APP_SHELL = [
   './js/lifts.js',
   './js/ranks.js',
   './js/goals.js',
+  './js/superset.js',
+  './js/hurt.js',
   './js/week.js',
   './js/app.js',
   './js/picker.js',
