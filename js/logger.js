@@ -399,6 +399,7 @@ function renderLogger() {
     ${Supersets.stripHTML(items, workoutMode.idx)}
     <div class="logger-body">
       <h2>${escapeHtml(ex.name)}</h2>
+      ${Guides.for(ex) ? '<button class="text-btn guide-open" id="wmGuideBtn">How to do it</button>' : ''}
       ${overloadHTML({ ex, rx, history }, weekType)}
       <div id="wmBar"></div>
       <div class="sets-log" id="wmSetsLog"></div>
@@ -450,6 +451,8 @@ function renderLogger() {
     changed();
   };
   $('#wmMoreBtn').onclick = openLoggerOptions;
+  const guideBtn = $('#wmGuideBtn');
+  if (guideBtn) guideBtn.onclick = () => Guides.open(ex);
   $all('[data-pair]', overlay).forEach(b => b.onclick = () => goToExercise(Number(b.dataset.pair)));
   $('#wmHurtBtn').onclick = toggleHurt;
   const hurtSwap = $('#wmHurtSwap');
