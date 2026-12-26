@@ -1,0 +1,5 @@
+project_id = "tijgpckhqtyrzcxwxpqr"
+
+[functions.reminders]
+# It checks callers itself: the schedule sends a secret, a phone sends its login.
+verify_jwt = false

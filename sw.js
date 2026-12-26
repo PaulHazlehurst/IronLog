@@ -8,7 +8,7 @@
    time you want to force every device to drop old cached files.
    ============================================================ */
 
-const CACHE_VERSION = 'iron-log-v23';
+const CACHE_VERSION = 'iron-log-v24';
 const APP_SHELL = [
   './',
   './index.html',
@@ -17,6 +17,10 @@ const APP_SHELL = [
   './js/storage.js',
   './js/exercises.js',
   './js/sync.js',
+  './js/cloud-config.js',
+  './js/cloud.js',
+  './js/reminders.js',
+  './js/login.js',
   './js/progression.js',
   './js/recovery.js',
   './js/standards.js',
@@ -39,7 +43,11 @@ const APP_SHELL = [
   './js/app.js',
   './js/picker.js',
   './js/logger.js',
-  './fonts/archivo.woff2',
+  './fonts/bebas-neue.woff2',
+  './fonts/barlow-400.woff2',
+  './fonts/barlow-500.woff2',
+  './fonts/barlow-600.woff2',
+  './fonts/barlow-700.woff2',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
@@ -62,6 +70,16 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Reminders, sent by supabase/functions/reminders. iPhones drop an app's
+// permission if a push arrives and nothing is shown, so something always is.
+self.addEventListener('push', (event) => {
+  let note = {};
+  try { note = event.data.json(); } catch (e) { /* show the default */ }
+  event.waitUntil(self.registration.showNotification(note.title || 'Iron Log', {
+    body: note.body || '', icon: './icons/icon-192.png', badge: './icons/icon-192.png', tag: 'workout-reminder', renotify: true
+  }));
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil(
@@ -76,6 +94,8 @@ self.addEventListener('notificationclick', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  // Anything sent to Supabase carries this header. It's private, and live.
+  if (event.request.headers.has('apikey')) return;
   // Never cache/intercept calls to Google Gemini or the GitHub API —
   // those must always hit the network live.
   if (event.request.url.includes('generativelanguage.googleapis.com') ||
